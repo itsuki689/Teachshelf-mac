@@ -20,7 +20,7 @@ xcode-select --print-path
 
 `build-macos.sh` 构建 Release 的 `Teachshelf` 和 `TeachshelfMCP`，在暂存包中加入资源后进行 ad hoc 签名与严格校验，再替换 `build/Teachshelf.app`。它不会替换 `/Applications/课屿.app`。`run-macos.sh` 只在构建产物不存在时触发构建，因此源码修改后需先运行构建脚本。
 
-应用版本和构建号来自 [Resources/Info.plist](../Resources/Info.plist)；当前为 1.16.1（77）。应用版本、资料库 schemaVersion 和备份包格式分别管理，不能互相代替。仅修改文档时可保留应用版本，但仍需核对安装包与本次构建一致。
+应用版本和构建号来自 [Resources/Info.plist](../Resources/Info.plist)；当前为 1.16.2（78）。应用版本、资料库 schemaVersion 和备份包格式分别管理，不能互相代替。仅修改文档时可保留应用版本，但仍需核对安装包与本次构建一致。
 
 ## 隔离运行
 
