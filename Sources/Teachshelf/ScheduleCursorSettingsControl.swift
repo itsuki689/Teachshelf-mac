@@ -17,11 +17,20 @@ struct ScheduleCursorSettingsControl: View {
             Picker("样式", selection: Binding(get: { draft.style }, set: { applyHex(); draft.style = $0; save() })) {
                 ForEach(ScheduleCursorStyle.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.radioGroup).accessibilityIdentifier("schedule.cursor.style")
-            if draft.style != .hidden {
-                ScheduleTimeCursor(settings: draft, date: Date())
-                    .padding(.horizontal, 8).padding(.vertical, 10)
-                    .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityHidden(true)
+            // Keep every row in place so the popover and its anchor do not move
+            // when changing styles, refresh options, or avatar availability.
+            ZStack {
+                if draft.style == .hidden {
+                    Text("游标已隐藏").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ScheduleTimeCursor(settings: draft, date: Date())
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 24)
+            .padding(.horizontal, 8).padding(.vertical, 10)
+            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     ColorPicker("颜色", selection: Binding(get: { Color(hex: draft.colorHex) }, set: {
                         draft.colorHex = $0.hexString; hexInput = draft.colorHex; scheduleSave()
@@ -31,26 +40,28 @@ struct ScheduleCursorSettingsControl: View {
                         .onSubmit { applyHex(); save() }
                         .accessibilityLabel("游标颜色 HEX").accessibilityIdentifier("schedule.cursor.hex")
                 }
-                if RGBColor(hex: hexInput) == nil {
-                    Text("请输入六位 HEX 颜色。").font(.caption).foregroundStyle(.red)
+                Text("请输入六位 HEX 颜色。").font(.caption).foregroundStyle(.red)
+                    .opacity(RGBColor(hex: hexInput) == nil ? 1 : 0)
+                    .accessibilityHidden(RGBColor(hex: hexInput) != nil)
+            }.disabled(draft.style == .hidden)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Button("选择头像…", action: chooseAvatar).accessibilityIdentifier("schedule.cursor.avatar")
+                    Button("移除头像") { draft.avatarPNG = nil; save() }
+                        .disabled(draft.avatarPNG == nil)
+                        .accessibilityIdentifier("schedule.cursor.remove-avatar")
                 }
-                if draft.style == .avatar {
-                    HStack {
-                        Button("选择头像…", action: chooseAvatar).accessibilityIdentifier("schedule.cursor.avatar")
-                        if draft.avatarPNG != nil {
-                            Button("移除头像") { draft.avatarPNG = nil; save() }
-                                .accessibilityIdentifier("schedule.cursor.remove-avatar")
-                        }
-                    }
-                    Text("未选择图片时显示空心圆框。头像随资料库保存。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("头像用于头像圆框线；未选择时显示空心圆框。头像随资料库保存。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.disabled(draft.style != .avatar)
+            VStack(alignment: .leading, spacing: 8) {
                 Picker("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() })) {
                     ForEach(ScheduleCursorRefresh.allCases) { Text($0.title).tag($0) }
                 }.accessibilityIdentifier("schedule.cursor.refresh")
                 Text(draft.refresh == .tenMinutes ? "启动时读取当前时间，此后每 10 分钟更新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.disabled(draft.style == .hidden)
         }
         .padding(20).frame(width: 320).disabled(store.isBusy)
         .dismissColorPanelAutomatically()
