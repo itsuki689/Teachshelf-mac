@@ -15,6 +15,7 @@ private struct ScheduleContent: View {
     @ViewState private var panel: SchedulePanel?
     @ViewState private var choosingDate = false
     @ViewState private var adjusting = false
+    @ViewState private var showingCursorSettings = false
 
     private var terms: [TimetableTerm] { store.state.timetableTerms.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending } }
     private var term: TimetableTerm? { selection.term(in: store.state) }
@@ -36,7 +37,7 @@ private struct ScheduleContent: View {
                             ScheduleWeekView(selection: selection, adjusting: $adjusting, onMeeting: showMeeting,
                                              onPlan: editOccurrence, onCreate: createEmptyPlan)
                         case .agenda:
-                            ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence, onCreateTask: createTask)
+                            ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.85), value: store.state.timetableTerms)
@@ -47,7 +48,7 @@ private struct ScheduleContent: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .onKeyPress(phases: [.down, .repeat]) { press in
-            guard selection.mode == .week, panel == nil, !choosingDate else { return .ignored }
+            guard selection.mode == .week, panel == nil, !choosingDate, !showingCursorSettings else { return .ignored }
             return ScheduleEventEditing.handleKey(press, store: store, fixedEditing: adjusting)
         }
         .environment(\.calendar, TimetableTerm.academicCalendar)
@@ -74,6 +75,10 @@ private struct ScheduleContent: View {
                     HStack(spacing: 12) {
                         Text("计划").font(.system(size: 18, weight: .semibold))
                         Spacer(minLength: 0)
+                        Button { showingCursorSettings = true } label: { Image(systemName: "clock") }
+                            .help("当前时间游标").accessibilityLabel("当前时间游标设置")
+                            .accessibilityIdentifier("schedule.cursor.settings")
+                            .popover(isPresented: $showingCursorSettings) { ScheduleCursorSettingsControl().environmentObject(store) }
                         Button { panel = .list } label: { Image(systemName: "list.bullet") }
                             .help("计划列表").accessibilityLabel("计划列表")
                         Button { panel = .importCourses } label: { Image(systemName: "square.and.arrow.down") }
@@ -115,29 +120,21 @@ private struct ScheduleContent: View {
                     ScheduleSideAgenda(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence, onTask: editTask)
                 }.padding(16)
             }
-            Divider()
-            HStack(spacing: 8) {
-            Button { createUnplanned() } label: {
-                Label("新建计划", systemImage: "plus").frame(maxWidth: .infinity)
-            }.buttonStyle(.bordered).controlSize(.large)
-            Menu {
-                Button("新建“空”") {
-                    let calendar = TimetableTerm.academicCalendar
-                    let begin = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: selection.selectedDate) ?? selection.selectedDate
-                    createEmptyPlan(begin, begin.addingTimeInterval(3600))
-                }
-                Button("添加全天安排") { createTask(selection.selectedDate) }
-            } label: { Image(systemName: "chevron.down") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("更多新建计划方式")
-            }.padding(14)
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
         .accessibilityElement(children: .contain).accessibilityLabel("计划选项与当天安排")
     }
 
     private var modePicker: some View {
-        Picker("计划视图", selection: Binding(get: { selection.mode }, set: { selection.setMode($0, in: store.state) })) {
-            ForEach(ScheduleMode.allCases) { Text($0.title).tag($0) }
-        }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
+        GeometryReader { geometry in
+            Picker("计划视图", selection: Binding(get: { selection.mode }, set: { selection.setMode($0, in: store.state) })) {
+                ForEach(ScheduleMode.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.segmented).controlSize(.small)
+            .frame(width: geometry.size.width / 1.25)
+            .scaleEffect(1.25, anchor: .topLeading)
+            .accessibilityIdentifier("schedule.view-mode")
+        }.frame(height: 32)
     }
 
     private var dateNavigation: some View {
@@ -163,6 +160,9 @@ private struct ScheduleContent: View {
             Button { selection.shift(1, in: store.state) } label: { Image(systemName: "chevron.right") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) >= (term?.weekCount ?? 1)).help(selection.mode == .month ? "下个月" : (selection.mode == .agenda ? "后一天" : "下一周"))
             Spacer(minLength: 0)
+            Button { createUnplanned() } label: { Label("新建计划", systemImage: "plus") }
+                .buttonStyle(.bordered).controlSize(.regular).fixedSize()
+                .accessibilityIdentifier("schedule.create")
             Button(selection.mode == .week ? "本周" : "今天") { selection.today(in: store.state) }.disabled(undatedWeek)
             Button { choosingDate = true } label: { Image(systemName: "calendar.badge.clock") }
                 .disabled(undatedWeek).help("跳转到日期").accessibilityLabel("跳转到日期")
@@ -244,11 +244,6 @@ private struct ScheduleContent: View {
     private func createUnplanned() {
         panel = .task(StudyTask(title: "", courseID: selection.courseID, startsAt: selection.selectedDate,
                                 hasExecutionTime: false, completionRequired: false), true, nil)
-    }
-    private func createTask(_ date: Date) {
-        panel = .task(StudyTask(title: "", courseID: selection.courseID, startsAt: date,
-                                hasExecutionTime: true, endsAt: TimetableTerm.academicCalendar.date(byAdding: .day, value: 1, to: date),
-                                completionRequired: false), true, nil)
     }
     private func createEmptyPlan(_ begin: Date, _ end: Date) {
         panel = .task(StudyTask(title: "空", kind: "空", courseID: selection.courseID, startsAt: begin, isAllDay: false,

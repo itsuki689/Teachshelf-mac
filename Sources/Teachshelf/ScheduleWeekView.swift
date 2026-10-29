@@ -43,6 +43,10 @@ struct ScheduleWeekView: View {
                 ZStack(alignment: .topLeading) {
                     timeCanvas(metrics, timeline: timeline)
                     dragPreview
+                    if !isUndated {
+                        ScheduleWeekTimeCursor(settings: store.state.scheduleCursor, launchedAt: store.scheduleLaunchedAt,
+                                               days: days, metrics: metrics, timeline: timeline)
+                    }
                 }
                 .coordinateSpace(name: "ScheduleWeekCanvas")
             }

@@ -28,6 +28,7 @@ private struct PlanUndo {
     @Published var state: LibraryState
     @Published var repository: LibraryRepository
     let appearancePreference: AppearancePreference
+    let scheduleLaunchedAt = Date()
     @Published var navigation: SidebarSelection? = .all
     @Published var settingsSection = SettingsSection.appearance
     @Published var navigationHistory = WorkspaceNavigationHistory()

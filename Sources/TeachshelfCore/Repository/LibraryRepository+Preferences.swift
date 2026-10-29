@@ -21,6 +21,15 @@ extension LibraryRepository {
         try commit { $0.toolbarSettings = value }
     }
 
+    public func saveScheduleCursor(_ value: ScheduleCursorSettings) throws {
+        guard let color = RGBColor(hex: value.colorHex), value.isValid else {
+            throw LibraryError.invalidInput("请使用六位 HEX 颜色与不超过 128 KB 的 PNG 头像。")
+        }
+        var value = value
+        value.colorHex = color.hex
+        try commit { $0.scheduleCursor = value }
+    }
+
     public func saveAccentColor(_ value: String) throws {
         guard let color = RGBColor(hex: value) else { throw LibraryError.invalidInput("请输入六位 HEX 颜色，例如 #39786B。") }
         try commit { $0.accentColor = color.hex }
