@@ -31,6 +31,7 @@ struct MaterialListView: NSViewRepresentable {
     var onReorder: ((Set<UUID>, UUID?) -> Void)?
     var onGroup: ((Set<UUID>) -> Void)?
     var onExport: ((Set<UUID>) -> Void)?
+    var onCopy: ((Set<UUID>) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(items: [MaterialRecord], selection: Binding<Set<UUID>>, theme: AppTheme,
@@ -45,7 +46,8 @@ struct MaterialListView: NSViewRepresentable {
          onMoveToFolder: ((Set<UUID>, UUID) -> Void)? = nil,
          editing: Bool = false, dragData: @escaping (Set<UUID>) -> Data? = { _ in nil },
          onReorder: ((Set<UUID>, UUID?) -> Void)? = nil,
-         onGroup: ((Set<UUID>) -> Void)? = nil, onExport: ((Set<UUID>) -> Void)? = nil) {
+         onGroup: ((Set<UUID>) -> Void)? = nil, onExport: ((Set<UUID>) -> Void)? = nil,
+         onCopy: ((Set<UUID>) -> Void)? = nil) {
         self.items = items; _selection = selection; self.theme = theme
         self.courseName = courseName; self.courseColor = courseColor; self.resolveURL = resolveURL
         self.onOpen = onOpen; self.onQuickLook = onQuickLook; self.onReveal = onReveal
@@ -54,7 +56,7 @@ struct MaterialListView: NSViewRepresentable {
         self.onRevealFolder = onRevealFolder
         self.onEditFolder = onEditFolder; self.onDissolveFolder = onDissolveFolder; self.onMoveToFolder = onMoveToFolder
         self.editing = editing; self.dragData = dragData; self.onReorder = onReorder
-        self.onGroup = onGroup; self.onExport = onExport
+        self.onGroup = onGroup; self.onExport = onExport; self.onCopy = onCopy
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -352,8 +354,9 @@ struct MaterialListView: NSViewRepresentable {
             guard let material = parent.rows[row].material else { return nil }
             let selected = table.selectedRowIndexes.contains(row) ? ids(for: table.selectedRowIndexes) : [material.id]
             let menu = NSMenu()
-            let actions: [(String, Int)] = [("打开资料", 0), ("快速查看", 1), ("在 Finder 中显示", 2),
-                                          (material.isFavorite ? "取消收藏" : "收藏", 3)]
+            var actions: [(String, Int)] = [("打开资料", 0), ("快速查看", 1), ("在 Finder 中显示", 2)]
+            if parent.onCopy != nil { actions.append(("拷贝", 7)) }
+            actions.append((material.isFavorite ? "取消收藏" : "收藏", 3))
             for (title, tag) in actions {
                 let item = NSMenuItem(title: title, action: #selector(runMenuAction(_:)), keyEquivalent: "")
                 item.target = self; item.tag = tag
@@ -405,6 +408,7 @@ struct MaterialListView: NSViewRepresentable {
             case 4: parent.onRemove(command.ids)
             case 5: parent.onGroup?(command.ids)
             case 6: parent.onExport?(command.ids)
+            case 7: parent.onCopy?(command.ids)
             default: break
             }
         }

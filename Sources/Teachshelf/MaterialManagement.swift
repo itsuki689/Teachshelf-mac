@@ -36,6 +36,14 @@ extension AppStore {
         } catch { report(error) }
     }
 
+    func copyMaterials(_ ids: Set<UUID>) {
+        guard !isBusy, !ids.isEmpty else { return }
+        do {
+            let count = try MaterialClipboard.copy(ids, from: repository)
+            status = "已拷贝 \(count) 份资料，可粘贴到 Finder"
+        } catch { report(error) }
+    }
+
     func reorderMaterials(_ ids: Set<UUID>, before target: UUID?) {
         guard canReorderMaterials, let courseID = currentCourseID else { return }
         let records = state.materials.filter { ids.contains($0.id) }

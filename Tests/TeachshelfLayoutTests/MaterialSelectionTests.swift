@@ -6,6 +6,27 @@ import TeachshelfCore
 
 @Suite(.serialized)
 @MainActor struct MaterialSelectionTests {
+    @Test func copyContextMenuUsesTheClickedFileOrItsWholeSelectionWithoutChangingSelection() throws {
+        try withTable { store, host, _, _, items in
+            var copied: Set<UUID> = []
+            var view = list(items: items, store: store)
+            view.onCopy = { copied = $0 }
+            host.rootView = view
+            settle(host)
+            let table = try #require(findTable(in: host) as? MaterialNativeTable)
+            table.selectRowIndexes([0, 1], byExtendingSelection: false)
+            let selection = Set(items.prefix(2).map(\.id))
+            for row in [0, 2] {
+                let menu = try #require(table.contextMenu?(row))
+                let item = try #require(menu.items.first { $0.title == "拷贝" })
+                #expect(NSApp.sendAction(try #require(item.action), to: item.target, from: item))
+                #expect(copied == (row == 0 ? selection : [items[2].id]))
+                #expect(store.selectedMaterialIDs == selection)
+                #expect(table.selectedRowIndexes == [0, 1])
+            }
+        }
+    }
+
     @Test func folderContextMenuRevealsTheClickedFolderWithoutChangingSelectionOrNavigation() throws {
         try withTable { store, host, _, _, items in
             let course = Course(name: "文件夹菜单")

@@ -185,7 +185,7 @@ struct LibraryWorkspace: View {
                          editing: store.materialEditing, dragData: { store.materialDragData($0) },
                          onReorder: store.canReorderMaterials ? { ids, target in store.reorderMaterials(ids, before: target) } : nil,
                          onGroup: store.currentCourseID != nil ? { ids in organize(ids) } : nil,
-                         onExport: { store.exportMaterials($0) })
+                         onExport: { store.exportMaterials($0) }, onCopy: { store.copyMaterials($0) })
     }
 
     private var coverGuides: [MaterialFolderGuide] {
@@ -258,6 +258,7 @@ struct LibraryWorkspace: View {
         Button("打开资料") { store.openMaterial(material) }
         Button("快速查看") { QuickLookController.shared.show(try? store.repository.resolveURL(material)) }
         Button("在 Finder 中显示") { if let url = try? store.repository.resolveURL(material) { store.revealURL(url) } }
+        Button("拷贝") { store.copyMaterials(ids) }
         Button(material.isFavorite ? "取消收藏" : "收藏") { store.favorite(material) }
         Divider()
         if store.currentCourseID != nil { Button("移入文件夹…") { organize(ids) } }
