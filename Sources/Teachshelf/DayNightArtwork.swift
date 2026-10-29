@@ -3,18 +3,6 @@ import QuartzCore
 import SwiftUI
 import TeachshelfCore
 
-/// SwiftUI owns the button and preference; the compositor owns every animation frame.
-struct DayNightArtwork: NSViewRepresentable {
-    let isDark: Bool
-    let animates: Bool
-
-    func makeNSView(context: Context) -> DayNightArtworkView { DayNightArtworkView() }
-    func updateNSView(_ view: DayNightArtworkView, context: Context) {
-        view.update(isDark: isDark, animates: animates)
-    }
-    static func dismantleNSView(_ view: DayNightArtworkView, coordinator: ()) { view.stop() }
-}
-
 @MainActor final class DayNightArtworkView: NSView {
     private let canvas = CALayer()
     private let sky = CALayer()

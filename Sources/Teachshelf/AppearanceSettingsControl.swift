@@ -102,19 +102,6 @@ private struct AppearanceModeToggleBody: View {
     }
 
     var body: some View {
-        DayNightToggle(isDark: Binding(get: { effectiveDark }, set: { save($0 ? "dark" : "light") }), width: width)
-            .contextMenu {
-                appearanceChoice("跟随系统", value: "system")
-                Divider()
-                appearanceChoice("浅色", value: "light")
-                appearanceChoice("深色", value: "dark")
-            }
-    }
-
-    private func appearanceChoice(_ title: String, value: String) -> some View {
-        Button { save(value) } label: {
-            if preference.mode == value { Label(title, systemImage: "checkmark") }
-            else { Text(title) }
-        }
+        DayNightToggle(isDark: effectiveDark, selectedMode: preference.mode, selectMode: save, width: width)
     }
 }
