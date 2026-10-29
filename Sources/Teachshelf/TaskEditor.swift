@@ -146,17 +146,8 @@ struct TaskEditor: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: focusDeadline ? "flag" : "calendar.badge.plus")
-                .font(.title2).foregroundStyle(theme.ink)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isNew ? "新建计划" : focusDeadline ? "编辑截止安排" : "编辑计划")
-                    .font(.title2.weight(.semibold))
-                Text(interactionHint)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }.padding(.horizontal, 24).padding(.vertical, 19)
+        SecondaryPanelHeader(title: isNew ? "新建计划" : focusDeadline ? "编辑截止安排" : "编辑计划",
+                             subtitle: interactionHint, symbol: focusDeadline ? "flag" : "calendar.badge.plus")
     }
 
     private var contentSection: some View {

@@ -6,18 +6,45 @@ import TeachshelfCore
 
 struct ScheduleCursorSettingsControl: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
     @ViewState private var draft = ScheduleCursorSettings.default
     @ViewState private var hexInput = ScheduleCursorSettings.default.colorHex
     @ViewState private var editingRoot: URL?
     @ViewState private var pendingSave: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("当前时间游标").font(.headline)
+        SecondaryPanel(title: "当前时间游标", subtitle: "自定义计划中的时间标记", symbol: "clock",
+                       width: 520, height: 600) {
+            Form {
+                Section("样式与预览") { styleControls }
+                Section("颜色与头像") {
+                    colorControls.disabled(draft.style == .hidden)
+                    avatarControls.disabled(draft.style != .avatar)
+                }
+                Section("更新时间") { refreshControls.disabled(draft.style == .hidden) }
+            }.formStyle(.grouped).disabled(store.isBusy)
+        } actions: {
+            Text("更改自动保存").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button("完成", action: finish)
+                .appPrimaryButton().keyboardShortcut(.defaultAction)
+                .disabled(store.isBusy).accessibilityIdentifier("schedule.cursor.done")
+        }
+        .accessibilityIdentifier("schedule.cursor.panel")
+        .dismissColorPanelAutomatically()
+        .onAppear(perform: synchronize)
+        .onChange(of: store.repository.root) { _, _ in synchronize() }
+        .onChange(of: store.state.scheduleCursor) { _, _ in synchronize() }
+        .onDisappear { applyHex(); save() }
+        .onExitCommand(perform: finish)
+    }
+
+    private var styleControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Picker("样式", selection: Binding(get: { draft.style }, set: { applyHex(); draft.style = $0; save() })) {
                 ForEach(ScheduleCursorStyle.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.radioGroup).accessibilityIdentifier("schedule.cursor.style")
-            // Keep every row in place so the popover and its anchor do not move
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("schedule.cursor.style")
+            // Keep every row in place so the panel and its controls do not move
             // when changing styles, refresh options, or avatar availability.
             ZStack {
                 if draft.style == .hidden {
@@ -30,45 +57,53 @@ struct ScheduleCursorSettingsControl: View {
             .padding(.horizontal, 8).padding(.vertical, 10)
             .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    ColorPicker("颜色", selection: Binding(get: { Color(hex: draft.colorHex) }, set: {
-                        draft.colorHex = $0.hexString; hexInput = draft.colorHex; scheduleSave()
-                    }), supportsOpacity: false).accessibilityIdentifier("schedule.cursor.color")
-                    TextField("#D95763", text: $hexInput).font(.system(.callout, design: .monospaced))
-                        .textFieldStyle(.roundedBorder).frame(width: 100)
-                        .onSubmit { applyHex(); save() }
-                        .accessibilityLabel("游标颜色 HEX").accessibilityIdentifier("schedule.cursor.hex")
-                }
-                Text("请输入六位 HEX 颜色。").font(.caption).foregroundStyle(.red)
-                    .opacity(RGBColor(hex: hexInput) == nil ? 1 : 0)
-                    .accessibilityHidden(RGBColor(hex: hexInput) != nil)
-            }.disabled(draft.style == .hidden)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Button("选择头像…", action: chooseAvatar).accessibilityIdentifier("schedule.cursor.avatar")
-                    Button("移除头像") { draft.avatarPNG = nil; save() }
-                        .disabled(draft.avatarPNG == nil)
-                        .accessibilityIdentifier("schedule.cursor.remove-avatar")
-                }
-                Text("头像用于头像圆框线；未选择时显示空心圆框。头像随资料库保存。")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }.disabled(draft.style != .avatar)
-            VStack(alignment: .leading, spacing: 8) {
-                Picker("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() })) {
-                    ForEach(ScheduleCursorRefresh.allCases) { Text($0.title).tag($0) }
-                }.accessibilityIdentifier("schedule.cursor.refresh")
-                Text(draft.refresh == .tenMinutes ? "启动时读取当前时间，此后每 10 分钟更新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.disabled(draft.style == .hidden)
         }
-        .padding(20).frame(width: 320).disabled(store.isBusy)
-        .dismissColorPanelAutomatically()
-        .onAppear(perform: synchronize)
-        .onChange(of: store.repository.root) { _, _ in synchronize() }
-        .onChange(of: store.state.scheduleCursor) { _, _ in synchronize() }
-        .onDisappear { applyHex(); save() }
+    }
+
+    private var colorControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                ColorPicker("颜色", selection: Binding(get: { Color(hex: draft.colorHex) }, set: {
+                    draft.colorHex = $0.hexString; hexInput = draft.colorHex; scheduleSave()
+                }), supportsOpacity: false).accessibilityIdentifier("schedule.cursor.color")
+                TextField("#D95763", text: $hexInput).font(.system(.callout, design: .monospaced))
+                    .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 100)
+                    .onSubmit { applyHex(); save() }
+                    .accessibilityLabel("游标颜色 HEX").accessibilityIdentifier("schedule.cursor.hex")
+            }
+            Text("请输入六位 HEX 颜色。").font(.caption).foregroundStyle(.red)
+                .opacity(RGBColor(hex: hexInput) == nil ? 1 : 0)
+                .accessibilityHidden(RGBColor(hex: hexInput) != nil)
+        }
+    }
+
+    private var avatarControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("选择头像…", action: chooseAvatar).accessibilityIdentifier("schedule.cursor.avatar")
+                Button("移除头像") { draft.avatarPNG = nil; save() }
+                    .disabled(draft.avatarPNG == nil)
+                    .accessibilityIdentifier("schedule.cursor.remove-avatar")
+            }
+            Text("头像用于头像圆框线；未选择时显示空心圆框。头像随资料库保存。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var refreshControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() })) {
+                ForEach(ScheduleCursorRefresh.allCases) { Text($0.title).tag($0) }
+            }.accessibilityIdentifier("schedule.cursor.refresh")
+            Text(draft.refresh == .tenMinutes ? "启动时读取当前时间，此后每 10 分钟更新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func finish() {
+        guard !store.isBusy else { return }
+        applyHex(); save(); dismiss()
     }
 
     private func synchronize() {

@@ -13,9 +13,7 @@ private struct ScheduleContent: View {
     @ObservedObject var selection: ScheduleSelection
     @AppStorage("planViewMode") private var savedMode = ScheduleMode.week.rawValue
     @ViewState private var panel: SchedulePanel?
-    @ViewState private var choosingDate = false
     @ViewState private var adjusting = false
-    @ViewState private var showingCursorSettings = false
 
     private var terms: [TimetableTerm] { store.state.timetableTerms.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending } }
     private var term: TimetableTerm? { selection.term(in: store.state) }
@@ -48,7 +46,7 @@ private struct ScheduleContent: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .onKeyPress(phases: [.down, .repeat]) { press in
-            guard selection.mode == .week, panel == nil, !choosingDate, !showingCursorSettings else { return .ignored }
+            guard selection.mode == .week, panel == nil else { return .ignored }
             return ScheduleEventEditing.handleKey(press, store: store, fixedEditing: adjusting)
         }
         .environment(\.calendar, TimetableTerm.academicCalendar)
@@ -75,10 +73,9 @@ private struct ScheduleContent: View {
                     HStack(spacing: 12) {
                         Text("计划").font(.system(size: 18, weight: .semibold))
                         Spacer(minLength: 0)
-                        Button { showingCursorSettings = true } label: { Image(systemName: "clock") }
+                        Button { panel = .cursorSettings } label: { Image(systemName: "clock") }
                             .help("当前时间游标").accessibilityLabel("当前时间游标设置")
                             .accessibilityIdentifier("schedule.cursor.settings")
-                            .popover(isPresented: $showingCursorSettings) { ScheduleCursorSettingsControl().environmentObject(store) }
                         Button { panel = .list } label: { Image(systemName: "list.bullet") }
                             .help("计划列表").accessibilityLabel("计划列表")
                         Button { panel = .importCourses } label: { Image(systemName: "square.and.arrow.down") }
@@ -164,16 +161,8 @@ private struct ScheduleContent: View {
                 .buttonStyle(.bordered).controlSize(.regular).fixedSize()
                 .accessibilityIdentifier("schedule.create")
             Button(selection.mode == .week ? "本周" : "今天") { selection.today(in: store.state) }.disabled(undatedWeek)
-            Button { choosingDate = true } label: { Image(systemName: "calendar.badge.clock") }
+            Button { panel = .chooseDate } label: { Image(systemName: "calendar.badge.clock") }
                 .disabled(undatedWeek).help("跳转到日期").accessibilityLabel("跳转到日期")
-                .popover(isPresented: $choosingDate) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        DatePicker("选择日期", selection: Binding(get: { selection.selectedDate }, set: { selection.setDate($0) }), displayedComponents: .date)
-                            .datePickerStyle(.graphical).labelsHidden()
-                        HStack { Spacer(); Button("完成") { choosingDate = false } }
-                    }.padding(16).frame(width: 300)
-                        .environment(\.calendar, TimetableTerm.academicCalendar).environment(\.timeZone, TimetableTerm.academicCalendar.timeZone)
-                }
         }.buttonStyle(.borderless)
     }
 
@@ -252,6 +241,8 @@ private struct ScheduleContent: View {
 
     @ViewBuilder private func sheet(_ item: SchedulePanel) -> some View {
         switch item {
+        case .cursorSettings: ScheduleCursorSettingsControl()
+        case .chooseDate: ScheduleDateSelectionSheet(date: selection.selectedDate) { selection.setDate($0) }
         case .importCourses:
             NJUImportSheet { id in
                 selection.setTerm(id, in: store.state)
@@ -269,6 +260,8 @@ private struct ScheduleContent: View {
 }
 
 private enum SchedulePanel: Identifiable {
+    case cursorSettings
+    case chooseDate
     case importCourses
     case settings(TimetableTerm)
     case task(StudyTask, Bool, PlanOccurrence?)
@@ -276,6 +269,8 @@ private enum SchedulePanel: Identifiable {
     case meeting(ScheduleMeetingContext)
     var id: String {
         switch self {
+        case .cursorSettings: return "cursor-settings"
+        case .chooseDate: return "choose-date"
         case .importCourses: return "import"
         case .settings(let term): return "settings-\(term.id)"
         case .task(let task, _, let occurrence): return occurrence?.id ?? "task-\(task.id)"
