@@ -38,6 +38,16 @@ struct TeachingLoginRecoveryTests {
         #expect(!recovery.attemptedSSO)
     }
 
+    @Test func directSchoolAuthenticationReturnsToTheRequestedCourseWithoutAnotherLoginLoop() {
+        var recovery = TeachingLoginRecovery()
+        let target = TeachingWebsite.courseURL("411")
+        recovery.begin(target)
+        #expect(recovery.next(after: URL(string: "https://authserver.nju.edu.cn/authserver/login")) == nil)
+        #expect(recovery.attemptedSSO)
+        #expect(recovery.next(after: URL(string: "https://selearning.nju.edu.cn/my/")) == target)
+        #expect(recovery.next(after: login) == nil)
+    }
+
     @Test func cancellationPreventsLateNavigationFromRestartingAuthentication() {
         var recovery = TeachingLoginRecovery()
         recovery.begin(TeachingWebsite.courseURL("411"))

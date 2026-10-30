@@ -48,6 +48,7 @@ enum TeachingWebError: LocalizedError {
     private var loginRecovery = TeachingLoginRecovery()
     private var openTask: Task<Void, Never>?
     private var pageGeneration = UUID()
+    private var requestedPage: URL?
 
     init(dataStore: WKWebsiteDataStore, root: URL) {
         let configuration = WKWebViewConfiguration()
@@ -61,11 +62,26 @@ enum TeachingWebError: LocalizedError {
     }
 
     func open(_ url: URL) {
+        open(url, retryingSession: false)
+    }
+
+    func retryLogin() {
+        guard !closed else { return }
+        guard let requestedPage else {
+            openTask = Task { [weak self] in await self?.loginSession.retry() }
+            return
+        }
+        open(requestedPage, retryingSession: true)
+    }
+
+    private func open(_ url: URL, retryingSession: Bool) {
         guard !closed, TeachingWebsite.allowsNavigation(url), continuation == nil else { return }
+        if TeachingWebsite.isPage(url) { requestedPage = url }
         openTask?.cancel(); loginState = .checking
         openTask = Task { [weak self] in
             guard let self else { return }
-            await self.loginSession.prepare()
+            if retryingSession { await self.loginSession.retry() }
+            else { await self.loginSession.prepare(allowInteraction: true) }
             guard !Task.isCancelled, !self.closed, self.continuation == nil else { return }
             self.loginRecovery.begin(url)
             self.currentNavigation = self.webView.load(URLRequest(url: url))
@@ -88,8 +104,9 @@ enum TeachingWebError: LocalizedError {
 
     private func loadPage(_ url: URL, headOnly: Bool) async throws {
         guard !closed, TeachingWebsite.isPage(url), continuation == nil else { throw TeachingWebError.blocked }
+        requestedPage = url
         openTask?.cancel()
-        await loginSession.prepare()
+        await loginSession.prepare(allowInteraction: true)
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         loginRecovery.begin(url); loginState = .checking

@@ -118,6 +118,7 @@ struct TeachingSavedSession: Codable {
     private var closed = false
     private var generation = UUID()
     private var savedCookies: [TeachingSavedCookie] = []
+    private var savedAt: Date?
 
     static func profile(for root: URL) -> String {
         SHA256.hash(data: Data(root.standardizedFileURL.path.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -155,7 +156,7 @@ struct TeachingSavedSession: Codable {
                     await self.jar.setCookie(cookie)
                 }
                 guard !self.closed, self.enabled, expected == self.generation else { return }
-                self.savedCookies = record.cookies; self.mayInvalidateSavedSession = true
+                self.savedCookies = record.cookies; self.savedAt = record.savedAt; self.mayInvalidateSavedSession = true
                 self.status = "已恢复本机会话，等待网站验证"; self.hasIssue = false
             } catch { self.status = error.localizedDescription; self.hasIssue = true }
         }
@@ -171,7 +172,7 @@ struct TeachingSavedSession: Codable {
             status = "记住登录已开启，登录成功后保存"; hasIssue = false
             if verified { capture = Task { [weak self] in await self?.saveNow(allowInteraction: true) } }
         } else {
-            do { try storage.remove(allowInteraction: true); savedCookies = []; status = "已关闭并清除保存的登录；当前网页登录保留"; hasIssue = false }
+            do { try storage.remove(allowInteraction: true); savedCookies = []; savedAt = nil; status = "已关闭并清除保存的登录；当前网页登录保留"; hasIssue = false }
             catch { status = "已停止恢复登录，但钥匙串副本未清除。" + error.localizedDescription; hasIssue = true }
         }
     }
@@ -181,7 +182,7 @@ struct TeachingSavedSession: Codable {
         if enabled { scheduleSave() }
     }
     func needsLogin(explicitLogout: Bool = false) {
-        verified = false; generation = UUID(); capture?.cancel(); capture = nil; savedCookies = []
+        verified = false; generation = UUID(); capture?.cancel(); capture = nil; savedCookies = []; savedAt = nil
         guard enabled else { return }
         // An app update may need renewed keychain permission. A failed read is not
         // evidence that the saved session expired, so never delete it in that case.
@@ -199,18 +200,20 @@ struct TeachingSavedSession: Codable {
         guard !closed, enabled, verified, generation == expected, !Task.isCancelled else { return }
         guard cookies.count <= 8 else { status = "教学网站会话数量异常，未保存"; hasIssue = true; return }
         if cookies.isEmpty { needsLogin(); return }
-        guard cookies != savedCookies else { status = "登录已保存在本机钥匙串"; hasIssue = false; return }
+        // Refresh a still-valid session after website verification, without rewriting on every page.
+        let needsRefresh = savedAt.map { now.timeIntervalSince($0) >= 86_400 } ?? true
+        guard cookies != savedCookies || needsRefresh else { status = "登录已保存在本机钥匙串"; hasIssue = false; return }
         do {
             let data = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: now, cookies: cookies))
             try storage.write(data, allowInteraction: allowInteraction)
-            savedCookies = cookies; status = "登录已保存在本机钥匙串"; hasIssue = false
+            savedCookies = cookies; savedAt = now; status = "登录已保存在本机钥匙串"; hasIssue = false
         } catch { status = error.localizedDescription; hasIssue = true }
     }
-    func retry() {
+    func retry() async {
         if !enabled { setEnabled(false); return }
         hasIssue = false
-        if verified { capture = Task { [weak self] in await self?.saveNow(allowInteraction: true) } }
-        else { prepared = false; Task { [weak self] in await self?.prepare(allowInteraction: true) } }
+        if verified { await saveNow(allowInteraction: true) }
+        else { prepared = false; await prepare(allowInteraction: true) }
     }
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { if enabled && verified { scheduleSave() } }
     private func scheduleSave() {

@@ -13,7 +13,10 @@ struct TeachingLoginRecovery {
     }
 
     mutating func next(after url: URL?) -> URL? {
-        guard let destination, let url, TeachingWebsite.allowsNavigation(url), url.host == TeachingWebsite.host else { return nil }
+        guard let destination, let url, TeachingWebsite.allowsNavigation(url) else { return nil }
+        // Some school deployments redirect directly to CAS, without showing Moodle's login page.
+        if url.host == "authserver.nju.edu.cn" { attemptedSSO = true; return nil }
+        guard url.host == TeachingWebsite.host else { return nil }
         if url.path == "/login/index.php", !attemptedSSO {
             attemptedSSO = true
             return URL(string: "https://\(TeachingWebsite.host)/login/index.php?authCAS=CAS")!

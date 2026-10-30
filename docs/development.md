@@ -20,7 +20,7 @@ xcode-select --print-path
 
 `build-macos.sh` 默认构建 Debug 的 `Teachshelf` 和 `TeachshelfMCP`，在暂存包中加入资源后进行 ad hoc 签名与严格校验，再替换 `build/Teachshelf.app`。它不会替换 `/Applications/课屿.app`。仅在明确要求 Release 构建时使用 `./scripts/build-macos.sh --configuration release`。`run-macos.sh` 只在构建产物不存在时触发构建，因此源码修改后需先运行构建脚本。
 
-应用版本和构建号来自 [Resources/Info.plist](../Resources/Info.plist)；当前为 1.17.3（83）。应用版本、资料库 schemaVersion 和备份包格式分别管理，不能互相代替。仅修改文档时可保留应用版本，但仍需核对安装包与本次构建一致。
+应用版本和构建号来自 [Resources/Info.plist](../Resources/Info.plist)；当前为 1.17.4（84）。应用版本、资料库 schemaVersion 和备份包格式分别管理，不能互相代替。仅修改文档时可保留应用版本，但仍需核对安装包与本次构建一致。
 
 ## 隔离运行
 
@@ -89,7 +89,7 @@ node scripts/test-nju-parser.js
 
 1. 检查分支、HEAD 和工作区，只提交本次改动，保留其他未提交内容。
 2. 完成相关验证并创建本地提交。未配置 Git 身份时，使用约定的单次命令身份，不修改全局配置。
-3. 构建 Release 并验证签名；正常退出已安装课屿，处理未保存内容，不强制结束进程。
+3. 默认构建 Debug 并验证签名；只有用户明确要求时才构建 Release。正常退出已安装课屿，处理未保存内容，不强制结束进程。
 4. 保留可恢复的旧应用副本，再替换 `/Applications/课屿.app`；替换失败恢复旧版，不改动用户资料库。
 5. 打开安装版，核对版本、构建号、签名、程序哈希与实际运行路径，确认与本次构建一致。
 6. 报告提交、实际验证和安装启动结果。远程推送、合并或发布须在用户授权范围内执行。

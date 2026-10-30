@@ -76,6 +76,7 @@ import TeachshelfCore
         <a href="https://evil.invalid/pluginfile.php/1/mod_folder/content/0/evil.txt">bad</a>
         """, path: "/mod/folder/view.php?id=5282")
         #expect(page.courseID == "411")
+        #expect(page.kind == "folder" && page.activityID == "5282")
         #expect(page.files.count == 1)
         #expect(page.files.first?.subfolders == ["notes"])
         #expect(page.files.first?.url.query == "forcedownload=1")
@@ -92,6 +93,7 @@ import TeachshelfCore
         <tr><th>文件提交</th><td><a href="https://selearning.nju.edu.cn/pluginfile.php/77/assignsubmission_file/submission_files/0/private.zip">个人提交</a></td></tr></table>
         """, path: "/mod/assign/view.php?id=5721")
         #expect(page.deadlineText == "2026年10月26日 Monday 18:00")
+        #expect(page.kind == "assign" && page.activityID == "5721")
         #expect(page.intro == "实验说明" && page.submitted)
         #expect(page.files.count == 1 && page.files.first?.name == "manual.pdf")
     }

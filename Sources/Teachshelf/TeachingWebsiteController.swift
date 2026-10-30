@@ -37,6 +37,24 @@ import TeachshelfCore
         self.transport = transport
     }
     func openCourse(_ remoteID: String = "411") { showWeb = true; (transport ?? client).open(TeachingWebsite.courseURL(remoteID)) }
+    /// Verify the remembered session on opening the panel, without discovering or importing updates.
+    func restoreLogin(_ connection: TeachingConnection) {
+        guard !reading, !updating, !hasReview else { return }
+        reading = true; showWeb = true; status = "正在自动恢复教学网站登录…"
+        operation = Task { [weak self] in
+            guard let self else { return }
+            let worker = self.transport ?? self.client; self.worker = worker
+            defer { self.worker = nil; self.reading = false; self.operation = nil }
+            do {
+                try await worker.load(TeachingWebsite.courseURL(connection.remoteCourseID))
+                let page = try await worker.read(); try Task.checkCancellation()
+                try self.verify(page, connection)
+                guard page.kind == "course" else { throw TeachingWebError.unreadable }
+                self.showWeb = false; self.status = "登录已自动恢复，可检查课程更新。"
+            } catch is CancellationError { self.status = "已取消恢复登录" }
+            catch { self.status = error.localizedDescription }
+        }
+    }
     func readCourse() {
         guard !reading, !updating else { return }
         reading = true; status = "正在读取当前课程…"
@@ -113,9 +131,10 @@ extension TeachingWebsiteController {
                             var page: TeachingPage
                             do {
                                 try await worker.load(activity.url); page = try await worker.read(); try self.verify(page, connection)
+                                guard page.matches(activity) else { throw TeachingWebError.unreadable }
                             } catch TeachingWebError.directFile(let url, let name) {
                                 guard activity.kind == "resource" else { throw TeachingWebError.unreadable }
-                                page = TeachingPage(kind: "resource", accountID: connection.accountID, courseID: connection.remoteCourseID,
+                                page = TeachingPage(kind: "resource", activityID: activity.id, accountID: connection.accountID, courseID: connection.remoteCourseID,
                                                     files: [TeachingFile(key: url.lastPathComponent, name: name, url: url)])
                             }
                             if activity.kind == "assign", link == nil, !connection.includeHistory {
@@ -176,13 +195,13 @@ extension TeachingWebsiteController {
         operation = Task { [weak self, weak store] in
             guard let self else { store?.isBusy = false; return }
             let worker = self.transport ?? self.client; self.worker = worker
-            var done: Set<String> = [], added = 0, changed = 0, interrupted = false, loginRequired = false
+            var done: Set<String> = [], added = 0, changed = 0, interrupted = false, loginRequired = false, failed = false
             defer {
                 worker.cleanDownload(); self.worker = nil; self.updating = false; self.operation = nil
                 self.proposals.removeAll { done.contains($0.id) }; self.selectedProposalIDs.subtract(done); self.adoptWebsiteDeadlineIDs.subtract(done)
                 self.hasReview = !self.proposals.isEmpty
                 if !loginRequired { self.showWeb = false }
-                self.status = (interrupted ? "更新已暂停" : "更新完成") + " · 新增 \(added) 项 · 更新 \(changed) 项 · 下载 \(self.downloadedFiles) 份" + (self.hasReview ? " · \(self.proposals.count) 项留在清单" : "")
+                self.status = (interrupted ? "更新已暂停" : failed ? "更新未全部完成" : "更新完成") + " · 新增 \(added) 项 · 更新 \(changed) 项 · 下载 \(self.downloadedFiles) 份" + (self.hasReview ? " · \(self.proposals.count) 项留在清单" : "")
                 let issues = self.messages.filter(\.isIssue).count
                 if issues > 0 { self.status += " · \(issues) 项需处理" }
                 store?.isBusy = false; store?.reload(); store?.status = self.status
@@ -196,7 +215,8 @@ extension TeachingWebsiteController {
                         throw LibraryError.invalidInput("课程或连接设置已改变，请重新检查。")
                     }
                     try await worker.load(TeachingWebsite.courseURL(connection.remoteCourseID))
-                    try self.verify(try await worker.read(), connection)
+                    let course = try await worker.read(); try self.verify(course, connection)
+                    guard course.kind == "course" else { throw TeachingWebError.unreadable }
                     let rows = chosen.filter { $0.connection.id == connection.id }.sorted { ($0.file == nil ? 1 : 0) < ($1.file == nil ? 1 : 0) }
                     for row in rows {
                         try Task.checkCancellation(); self.status = "更新 · \(connection.remoteTitle) · \(row.title)"
@@ -229,16 +249,17 @@ extension TeachingWebsiteController {
                         } catch is CancellationError { throw CancellationError() }
                         catch TeachingWebError.login { throw TeachingWebError.login }
                         catch TeachingWebError.accountMismatch { throw TeachingWebError.accountMismatch }
-                        catch { worker.cleanDownload(); self.record("\(row.title)：\(error.localizedDescription)", connection, issue: true) }
+                        catch { failed = true; worker.cleanDownload(); self.record("\(row.title)：\(error.localizedDescription)", connection, issue: true) }
                     }
-                    try Task.checkCancellation(); completed = true
+                    try Task.checkCancellation(); completed = rows.allSatisfy { done.contains($0.id) }
                 } catch is CancellationError { interrupted = true }
                 catch {
+                    failed = true
                     self.record(error.localizedDescription, connection, issue: true)
                     if case TeachingWebError.login = error { self.presentLogin(connection); loginRequired = true; interrupted = true }
                 }
                 do { try repository.finishTeachingUpdate(connection.id, messages: self.notes[connection.id] ?? [], completed: completed) }
-                catch { self.record("更新记录保存失败：\(error.localizedDescription)", connection, issue: true) }
+                catch { failed = true; self.record("更新记录保存失败：\(error.localizedDescription)", connection, issue: true) }
                 if interrupted { break courseLoop }
             }
         }

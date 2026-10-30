@@ -10,7 +10,8 @@ import Testing
         var deletes = 0
         var fail = false
         var failRead = false
-        func read(allowInteraction: Bool) throws -> Data? { reads += 1; if fail || failRead { throw Failure() }; return data }
+        var interactiveReads = 0
+        func read(allowInteraction: Bool) throws -> Data? { reads += 1; if allowInteraction { interactiveReads += 1 }; if fail || failRead { throw Failure() }; return data }
         func write(_ data: Data, allowInteraction: Bool) throws { if fail { throw Failure() }; self.data = data; writes += 1 }
         func remove(allowInteraction: Bool) throws { if fail { throw Failure() }; data = nil; deletes += 1 }
         struct Failure: LocalizedError { var errorDescription: String? { "测试钥匙串不可用" } }
@@ -173,5 +174,33 @@ import Testing
         let recovered = TeachingLoginSession(profile: "test", preferences: preferences, storage: storage, jar: jar)
         defer { recovered.close() }
         await recovered.prepare(); #expect(jar.installed.count == 1)
+    }
+
+    @Test func verifiedUnchangedSessionRenewsItsLocalLifetimeOncePerDay() async throws {
+        let (preferences, suite, storage, jar, session) = fixture()
+        defer { session.close(); preferences.removePersistentDomain(forName: suite) }
+        session.setEnabled(true); jar.cookies = [cookie()]
+        let old = TeachingSavedSession(version: 1, savedAt: Date().addingTimeInterval(-2 * 86_400), cookies: [TeachingSavedCookie(cookie(), now: Date())!])
+        storage.data = try JSONEncoder().encode(old)
+        await session.prepare()
+        #expect(storage.writes == 0)
+        session.didAuthenticate(); await session.saveNow()
+        let renewed = try JSONDecoder().decode(TeachingSavedSession.self, from: #require(storage.data))
+        #expect(renewed.savedAt > old.savedAt && renewed.cookies == old.cookies && storage.writes == 1)
+        await session.saveNow()
+        #expect(storage.writes == 1)
+    }
+
+    @Test func keychainRetryFinishesRestoringBeforeNavigationCanResume() async throws {
+        let (preferences, suite, storage, jar, session) = fixture()
+        defer { session.close(); preferences.removePersistentDomain(forName: suite) }
+        session.setEnabled(true)
+        storage.data = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: Date(), cookies: [TeachingSavedCookie(cookie(), now: Date())!]))
+        storage.failRead = true
+        await session.prepare()
+        #expect(session.hasIssue && jar.installed.isEmpty)
+        storage.failRead = false
+        await session.retry()
+        #expect(jar.installed.count == 1 && !session.hasIssue && storage.interactiveReads == 1)
     }
 }

@@ -100,12 +100,6 @@ struct WorkspaceToolbarActions: View {
                         store.courseToEdit = nil; store.showingCourseEditor = true
                     }
                     createMenuRow("新建计划…", symbol: "calendar.badge.plus") { store.startToolbarPlan() }
-                    Divider().padding(.vertical, 3)
-                    createMenuRow("连接教学网站…", symbol: "globe") {
-                        guard store.beforeLeavingMaterial?() != false else { return }
-                        store.teachingUpdateAll = false; store.teachingConnectionToOpen = nil
-                        store.showingTeachingWebsite = true
-                    }
                 }
                 .padding(6).frame(width: 212)
                 .background(Color(nsColor: .controlBackgroundColor))

@@ -15,7 +15,7 @@ struct TeachingWebsiteTests {
         TeachingActivity(id: id, kind: kind, title: kind == "assign" ? "作业09" : "第一章", sectionID: kind == "assign" ? "section-2" : "section-1", section: kind == "assign" ? "作业" : "课件", url: URL(string: "https://selearning.nju.edu.cn/mod/\(kind)/view.php?id=\(id)")!)
     }
     private func page(_ deadline: String = "2026年10月26日 Monday 18:00", submitted: Bool = false) -> TeachingPage {
-        TeachingPage(kind: "assign", accountID: "123", courseID: "411", title: "作业09", intro: "阅读教材，完成题目。", deadlineText: deadline, submitted: submitted)
+        TeachingPage(kind: "assign", activityID: "5302", accountID: "123", courseID: "411", title: "作业09", intro: "阅读教材，完成题目。", deadlineText: deadline, submitted: submitted)
     }
     private func sample(_ root: URL, content: String = "lecture", name: String = "lecture.txt") throws -> (TeachingFile, URL) {
         let path = root.appendingPathComponent(UUID().uuidString)
@@ -43,6 +43,18 @@ struct TeachingWebsiteTests {
         for text in ["2026-02-30 18:00", "2026-13-01", "2026-10-26 25:00", "下周一交"] {
             #expect(TeachingWebsite.deadline(text, timeZone: "Asia/Shanghai").date == nil)
         }
+    }
+
+    @Test(arguments: ["course", "wrong-id", "missing-id"]) func assignmentMergeRejectsUnexpectedPagesWithoutWriting(kind: String) throws {
+        let (repo, connection, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(), now: date("2026-10-21"))
+        let index = repo.root.appendingPathComponent("library.json"), before = try Data(contentsOf: index)
+        var wrong = page("")
+        if kind == "course" { wrong.kind = "course" }
+        else { wrong.activityID = kind == "wrong-id" ? "999" : "" }
+        #expect(throws: (any Error).self) { try repo.previewTeachingAssignment(connectionID: connection.id, activity: activity(), page: wrong) }
+        #expect(throws: (any Error).self) { try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: wrong) }
+        #expect(try Data(contentsOf: index) == before)
     }
 
     @Test func bindingUsesSchemaSevenAndPreventsDuplicateRemoteCourses() throws {

@@ -69,7 +69,9 @@ extension LibraryRepository {
     public func restoreIgnoredTeachingItems(_ id: UUID) throws {
         try commit { state in
             guard let i = state.teachingConnections.firstIndex(where: { $0.id == id }) else { return }
-            let materialIDs = Set(state.materials.map(\.id)), taskIDs = Set(state.tasks.map(\.id))
+            let courseID = state.teachingConnections[i].courseID
+            let materialIDs = Set(state.materials.filter { $0.courseID == courseID }.map(\.id))
+            let taskIDs = Set(state.tasks.filter { $0.courseID == courseID }.map(\.id))
             state.teachingConnections[i].items.removeAll { link in
                 let localIDs = link.id.hasPrefix("file:") ? materialIDs : taskIDs
                 return link.ignored || link.localID.map(localIDs.contains) != true
@@ -190,7 +192,7 @@ extension LibraryRepository {
     }
 
     public func syncTeachingAssignment(connectionID: UUID, activity: TeachingActivity, page: TeachingPage, now: Date = Date()) throws -> String {
-        guard activity.kind == "assign", TeachingWebsite.isPage(activity.url) else { throw LibraryError.invalidInput("不是可读取的作业页面。") }
+        guard activity.kind == "assign", page.matches(activity) else { throw LibraryError.invalidInput("作业页面与请求的条目不一致，本次未更新。") }
         var message = ""
         try commit { state in
             try Self.mergeTeachingAssignment(state: &state, connectionID: connectionID, activity: activity, page: page, now: now, message: &message)
@@ -199,7 +201,7 @@ extension LibraryRepository {
     }
 
     private static func mergeTeachingAssignment(state: inout LibraryState, connectionID: UUID, activity: TeachingActivity, page: TeachingPage, now: Date, message: inout String) throws {
-        guard activity.kind == "assign", TeachingWebsite.isPage(activity.url) else { throw LibraryError.invalidInput("不是可读取的作业页面。") }
+        guard activity.kind == "assign", page.matches(activity) else { throw LibraryError.invalidInput("作业页面与请求的条目不一致，本次未更新。") }
         guard let c = state.teachingConnections.firstIndex(where: { $0.id == connectionID }),
               let course = state.courses.first(where: { $0.id == state.teachingConnections[c].courseID }), !course.isArchived else { throw LibraryError.missingRecord("课程连接") }
         var connection = state.teachingConnections[c]

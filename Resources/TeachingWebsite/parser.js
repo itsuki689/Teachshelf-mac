@@ -10,12 +10,14 @@
     const accountID = profile ? new URL(profile.href).searchParams.get('id') || '' : '';
     if (!/^\d+$/.test(accountID)) throw new Error('请先完成教学网站登录。');
     const kind = url.pathname === '/course/view.php' ? 'course' : url.pathname.split('/')[2];
+    const activityID = kind === 'course' ? '' : url.searchParams.get('id') || '';
+    if (kind !== 'course' && !/^\d{1,16}$/.test(activityID)) throw new Error('页面结构无法识别，请等待加载完成后重试。');
     const courseAnchor = Array.from(doc.querySelectorAll('.breadcrumb a, nav[aria-label] a')).find(a => {
         try { const u = new URL(a.href); return u.origin === url.origin && u.pathname === '/course/view.php' && /^\d+$/.test(u.searchParams.get('id') || ''); } catch { return false; }
     });
     const courseID = kind === 'course' ? url.searchParams.get('id') : courseAnchor ? new URL(courseAnchor.href).searchParams.get('id') : '';
     if (!/^\d+$/.test(courseID || '')) throw new Error('无法确定该内容所属课程。');
-    const page = {kind, accountID, courseID, title: kind === 'course' ? clean(doc.querySelector('h1')) : clean(main.querySelector('h2')) || clean(doc.querySelector('h1')), activities: [], files: [], intro: '', deadlineText: '', submitted: false};
+    const page = {kind, activityID, accountID, courseID, title: kind === 'course' ? clean(doc.querySelector('h1')) : clean(main.querySelector('h2')) || clean(doc.querySelector('h1')), activities: [], files: [], intro: '', deadlineText: '', submitted: false};
     if (kind === 'course') {
         const content = main.querySelector('.course-content');
         if (!content) throw new Error('课程内容未加载，未进行更新。');

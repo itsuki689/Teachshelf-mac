@@ -91,6 +91,7 @@ public struct TeachingFile: Codable, Hashable, Sendable {
 
 public struct TeachingPage: Codable, Hashable, Sendable {
     public var kind: String
+    public var activityID: String
     public var accountID: String
     public var courseID: String
     public var title: String
@@ -99,9 +100,14 @@ public struct TeachingPage: Codable, Hashable, Sendable {
     public var intro: String
     public var deadlineText: String
     public var submitted: Bool
-    public init(kind: String = "course", accountID: String = "", courseID: String = "", title: String = "", activities: [TeachingActivity] = [], files: [TeachingFile] = [], intro: String = "", deadlineText: String = "", submitted: Bool = false) {
-        self.kind = kind; self.accountID = accountID; self.courseID = courseID; self.title = title
+    public init(kind: String = "course", activityID: String = "", accountID: String = "", courseID: String = "", title: String = "", activities: [TeachingActivity] = [], files: [TeachingFile] = [], intro: String = "", deadlineText: String = "", submitted: Bool = false) {
+        self.kind = kind; self.activityID = activityID; self.accountID = accountID; self.courseID = courseID; self.title = title
         self.activities = activities; self.files = files; self.intro = intro; self.deadlineText = deadlineText; self.submitted = submitted
+    }
+
+    public func matches(_ activity: TeachingActivity) -> Bool {
+        ["folder", "resource", "assign"].contains(kind) && kind == activity.kind && activityID == activity.id &&
+            TeachingWebsite.identifier(activity.url) == activityID && activity.url.path == "/mod/\(kind)/view.php"
     }
 }
 

@@ -11,14 +11,18 @@ import TeachshelfCore
         var loaded: URL?
         var opened: URL?
         var cancelAtDownload = false
+        var cancelAtLoad = false
+        var readError: TeachingWebError?
         var fetchCount = 0
         var redirects: [String: URL] = [:]
         func open(_ url: URL) { opened = url }
         func load(_ url: URL) async throws {
             loaded = url; try Task.checkCancellation()
+            if cancelAtLoad { throw CancellationError() }
             if let target = redirects[url.absoluteString] { throw TeachingWebError.directFile(target, target.lastPathComponent) }
         }
         func read() async throws -> TeachingPage {
+            if let readError { throw readError }
             guard let key = loaded?.absoluteString, let page = pages[key] else { throw TeachingWebError.unreadable }
             return page
         }
@@ -50,7 +54,7 @@ import TeachshelfCore
         let bytes = root.appendingPathComponent("downloaded.txt"); try Data("Assignment notes".utf8).write(to: bytes)
         transport.files[file.key] = bytes
         transport.pages[TeachingWebsite.courseURL("411").absoluteString] = TeachingPage(accountID: "123", courseID: "411", title: "数据库", activities: [activity])
-        transport.pages[activity.url.absoluteString] = TeachingPage(kind: "assign", accountID: "123", courseID: "411", files: [file], intro: "完成第九题", deadlineText: "2099-10-26 18:00")
+        transport.pages[activity.url.absoluteString] = TeachingPage(kind: "assign", activityID: "5302", accountID: "123", courseID: "411", files: [file], intro: "完成第九题", deadlineText: "2099-10-26 18:00")
     }
 
 
@@ -85,6 +89,7 @@ import TeachshelfCore
         await run(controller, connection, store)
         #expect(store.state.tasks.count == 1 && store.state.tasks.first?.deadline != nil)
         #expect(store.state.materials.isEmpty && controller.messages.contains { $0.isIssue })
+        #expect(store.state.teachingConnections.first?.lastSyncAt == nil && controller.status.contains("未全部完成"))
         transport.files["notes.txt"] = downloaded
         await run(controller, store.state.teachingConnections[0], store)
         #expect(store.state.materials.count == 1 && store.state.tasks.count == 1)
@@ -188,7 +193,7 @@ import TeachshelfCore
         let activity = TeachingActivity(id: "6", kind: "assign", title: "第二门课作业", url: URL(string: "https://selearning.nju.edu.cn/mod/assign/view.php?id=6")!)
         transport.pages[TeachingWebsite.courseURL("408").absoluteString] = TeachingPage(accountID: "123", courseID: "408", title: course.name, activities: [activity])
         var page = transport.pages[assignment().url.absoluteString]!
-        page.courseID = "408"; transport.pages[activity.url.absoluteString] = page
+        page.courseID = "408"; page.activityID = "6"; transport.pages[activity.url.absoluteString] = page
         return connection
     }
 
@@ -241,5 +246,104 @@ import TeachshelfCore
         try Data("Teacher replaced the same file".utf8).write(to: transport.files["notes.txt"]!)
         controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
         #expect(controller.proposals.isEmpty && controller.skippedFiles == 1 && transport.fetchCount == 1)
+    }
+
+    @Test func openingWithARememberedSessionVerifiesLoginWithoutImportingOrCreatingAReview() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        let before = try Data(contentsOf: store.repository.root.appendingPathComponent("library.json"))
+        controller.restoreLogin(connection); await controller.operation?.value
+        #expect(transport.loaded == TeachingWebsite.courseURL("411") && transport.fetchCount == 0)
+        #expect(!controller.showWeb && !controller.reading && !controller.hasReview)
+        #expect(controller.status.contains("自动恢复"))
+        #expect(try Data(contentsOf: store.repository.root.appendingPathComponent("library.json")) == before)
+        controller.check([connection], store: store); await controller.operation?.value
+        let proposals = controller.proposals.map(\.id)
+        controller.restoreLogin(connection)
+        #expect(controller.hasReview && controller.proposals.map(\.id) == proposals && !controller.reading)
+    }
+
+    @Test(arguments: ["login", "account", "cancel"]) func automaticLoginFailureKeepsManualRecoveryAvailable(reason: String) async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        if reason == "login" { transport.readError = .login }
+        if reason == "account" { transport.pages[TeachingWebsite.courseURL("411").absoluteString]?.accountID = "456" }
+        if reason == "cancel" { transport.cancelAtLoad = true }
+        controller.restoreLogin(connection); await controller.operation?.value
+        #expect(!controller.reading && !store.isBusy && controller.showWeb)
+        #expect(!controller.hasReview && transport.fetchCount == 0 && store.state.tasks.isEmpty)
+        #expect(!controller.status.contains("已自动恢复"))
+    }
+    @Test(arguments: ["course", "other-assignment", "folder"]) func wrongActivityPageMustNotEraseKnownDeadline(destination: String) async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        await run(controller, connection, store)
+        let original = try #require(store.state.tasks.first)
+        var wrongPage = transport.pages[assignment().url.absoluteString]!
+        switch destination {
+        case "course": wrongPage = transport.pages[TeachingWebsite.courseURL("411").absoluteString]!
+        case "other-assignment": wrongPage.activityID = "999"; wrongPage.intro = "Another assignment"; wrongPage.deadlineText = ""
+        default: wrongPage.kind = "folder"
+        }
+        transport.pages[assignment().url.absoluteString] = wrongPage
+        controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
+        #expect(controller.proposals.isEmpty, "A course homepage must not produce an assignment update")
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.tasks.first?.deadline == original.deadline, "Wrong page erased the known deadline")
+        #expect(store.state.tasks.first?.content == original.content, "Wrong page erased the known introduction")
+    }
+
+    @Test func movedMaterialCanBeExplicitlyReintroduced() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root); await run(controller, connection, store)
+        let other = Course(name: "Other course"); try store.repository.saveCourse(other)
+        var material = try #require(store.state.materials.first); material.courseID = other.id
+        try store.repository.updateMaterial(material); store.reload()
+        controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
+        #expect(!controller.proposals.contains { $0.file != nil })
+        try store.repository.restoreIgnoredTeachingItems(connection.id); store.reload()
+        controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
+        #expect(controller.proposals.contains { $0.file != nil }, "Explicit reintroduction did not restore the moved file candidate")
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.materials.contains { $0.id == material.id && $0.courseID == other.id })
+        #expect(store.state.materials.contains { $0.id != material.id && $0.courseID == connection.courseID })
+    }
+
+    @Test func movedPlanCanBeExplicitlyReintroduced() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root); await run(controller, connection, store)
+        let other = Course(name: "Other course"); try store.repository.saveCourse(other)
+        var task = try #require(store.state.tasks.first); task.courseID = other.id
+        try store.repository.savePlan(task); store.reload()
+        controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
+        #expect(controller.proposals.isEmpty)
+        try store.repository.restoreIgnoredTeachingItems(connection.id); store.reload()
+        controller.check(store.state.teachingConnections, store: store); await controller.operation?.value
+        #expect(controller.proposals.contains { $0.file == nil }, "Explicit reintroduction did not restore the moved plan candidate")
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.tasks.contains { $0.id == task.id && $0.courseID == other.id })
+        #expect(store.state.tasks.contains { $0.id != task.id && $0.courseID == connection.courseID })
+    }
+
+    @Test func allFailedImportsMustNotAdvanceSuccessfulSyncTime() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        controller.check([connection], store: store); await controller.operation?.value
+        controller.selectedProposalIDs = Set(controller.proposals.filter { $0.file != nil }.map(\.id))
+        let availableFiles = transport.files; transport.files = [:]
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.materials.isEmpty && store.state.tasks.isEmpty)
+        #expect(controller.messages.contains { $0.isIssue })
+        #expect(store.state.teachingConnections.first?.lastSyncAt == nil, "All selected imports failed, but lastSyncAt was advanced")
+        #expect(controller.status.contains("未全部完成"))
+        transport.files = availableFiles
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.materials.count == 1 && store.state.teachingConnections.first?.lastSyncAt != nil)
     }
 }

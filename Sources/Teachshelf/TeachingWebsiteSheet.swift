@@ -25,6 +25,11 @@ struct TeachingWebsiteSheet: View {
     }
     private var selected: TeachingConnection? { store.state.teachingConnections.first { $0.id == selectedID } }
     private var working: Bool { controller.updating || controller.reading }
+    private var loginConnection: TeachingConnection? {
+        selected ?? store.state.teachingConnections.first { connection in
+            store.state.courses.contains { $0.id == connection.courseID && !$0.isArchived }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,10 +40,14 @@ struct TeachingWebsiteSheet: View {
                     Text("南京大学 · 课件、作业与实验").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if controller.updating { Button(controller.checking ? "取消检查" : "取消更新") { controller.cancel() } }
+                if working { Button(controller.reading ? "取消" : controller.checking ? "取消检查" : "取消更新") { controller.cancel() } }
                 Button("完成") { controller.suspend(); dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
             }.padding(20)
-            TeachingSessionControls(session: controller.client.loginSession).disabled(working)
+            TeachingSessionControls(session: controller.client.loginSession, restore: {
+                if let connection = loginConnection { controller.restoreLogin(connection) }
+            }, retry: {
+                controller.showWeb = true; controller.client.retryLogin()
+            }).disabled(working)
             Divider()
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -97,6 +106,8 @@ struct TeachingWebsiteSheet: View {
                 if controller.hasReview {
                     showAllCourses = controller.reviewIsGlobal
                     selectedID = showAllCourses ? nil : controller.reviewSources.first?.id
+                } else if controller.client.loginSession.enabled, let connection = loginConnection {
+                    controller.restoreLogin(connection)
                 }
             }
             .onChange(of: controller.preview) { _, page in
@@ -291,13 +302,17 @@ struct TeachingWebsiteSheet: View {
 
 private struct TeachingSessionControls: View {
     @ObservedObject var session: TeachingLoginSession
+    let restore: () -> Void
+    let retry: () -> Void
     var body: some View {
         HStack(spacing: 12) {
-            Toggle("记住此设备登录", isOn: Binding(get: { session.enabled }, set: { session.setEnabled($0) })).toggleStyle(.checkbox)
-                .help("只将教学网站会话保存在本机钥匙串，恢复有效期最多 7 天。学校会话过期仍需登录；关闭会清除保存的会话，当前网页登录保留。")
+            Toggle("记住此设备登录", isOn: Binding(get: { session.enabled }, set: { value in
+                session.setEnabled(value); if value { restore() }
+            })).toggleStyle(.checkbox)
+                .help("将教学网站会话保存在本机钥匙串，打开窗口时自动恢复，失效时尝试学校统一认证。保存的会话最多保留 7 天，成功验证后续期；学校要求验证时需手动完成。")
             Text(session.status).font(.caption).foregroundStyle(session.hasIssue ? Color.orange : Color.secondary).lineLimit(2)
             Spacer(minLength: 0)
-            if session.hasIssue { Button("重试钥匙串") { session.retry() }.controlSize(.small) }
+            if session.hasIssue { Button("重试钥匙串", action: retry).controlSize(.small) }
         }.padding(.horizontal, 20).padding(.bottom, 14)
     }
 }
