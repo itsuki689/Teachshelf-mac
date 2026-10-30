@@ -13,9 +13,10 @@ public enum ScheduleCursorStyle: String, Codable, CaseIterable, Identifiable, Se
 }
 
 public enum ScheduleCursorRefresh: String, Codable, CaseIterable, Identifiable, Sendable {
-    case tenMinutes, onLaunch
+    // Preserve the stored value so existing libraries and rollback builds remain readable.
+    case everyMinute = "tenMinutes", onLaunch
     public var id: Self { self }
-    public var title: String { self == .tenMinutes ? "每 10 分钟" : "仅应用启动时" }
+    public var title: String { self == .everyMinute ? "每分钟" : "仅应用启动时" }
 }
 
 /// Small, embedded thumbnails travel with the library and its backups, without
@@ -29,7 +30,7 @@ public struct ScheduleCursorSettings: Codable, Hashable, Sendable {
     public static let `default` = ScheduleCursorSettings()
 
     public init(style: ScheduleCursorStyle = .line, colorHex: String = "#D95763",
-                refresh: ScheduleCursorRefresh = .tenMinutes, avatarPNG: Data? = nil) {
+                refresh: ScheduleCursorRefresh = .everyMinute, avatarPNG: Data? = nil) {
         self.style = style; self.colorHex = colorHex; self.refresh = refresh; self.avatarPNG = avatarPNG
     }
 

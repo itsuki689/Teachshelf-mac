@@ -10,6 +10,7 @@ struct MaterialCoverCard: View {
     let courseName: String
     let courseColor: Color
     let selected: Bool
+    var selectionColor: Color?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -20,7 +21,7 @@ struct MaterialCoverCard: View {
                 .overlay(alignment: .topTrailing) {
                     if selected {
                         Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 21, height: 21).background(theme.controlAccent, in: Circle())
+                            .frame(width: 21, height: 21).background(selectionColor ?? theme.controlAccent, in: Circle())
                             .padding(6).transition(.opacity)
                     }
                 }
@@ -31,9 +32,9 @@ struct MaterialCoverCard: View {
                 if material.isFavorite { Image(systemName: "star.fill").foregroundStyle(.orange) }
             }.font(.system(size: 10)).foregroundStyle(.secondary)
         }.padding(10)
-            .background(selected ? theme.selection : (hovered ? theme.ink.opacity(0.035) : .clear), in: RoundedRectangle(cornerRadius: 9))
+            .background(selected ? (selectionColor?.opacity(theme.isDark ? 0.22 : 0.12) ?? theme.selection) : (hovered ? theme.ink.opacity(0.035) : .clear), in: RoundedRectangle(cornerRadius: 9))
             .overlay {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? theme.selectionBorder : (hovered ? theme.ink.opacity(0.2) : .clear), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? (selectionColor?.opacity(0.65) ?? theme.selectionBorder) : (hovered ? theme.ink.opacity(0.2) : .clear), lineWidth: 1)
             }
             .onHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hovered)

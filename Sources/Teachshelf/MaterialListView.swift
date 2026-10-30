@@ -12,6 +12,7 @@ struct MaterialListView: NSViewRepresentable {
     let theme: AppTheme
     let courseName: (UUID?) -> String
     let courseColor: (UUID?) -> Color
+    let folderColor: (UUID) -> Color?
     let resolveURL: (MaterialRecord) -> URL?
     let onOpen: (MaterialRecord) -> Void
     let onQuickLook: (MaterialRecord) -> Void
@@ -36,6 +37,7 @@ struct MaterialListView: NSViewRepresentable {
 
     init(items: [MaterialRecord], selection: Binding<Set<UUID>>, theme: AppTheme,
          courseName: @escaping (UUID?) -> String, courseColor: @escaping (UUID?) -> Color,
+         folderColor: @escaping (UUID) -> Color? = { _ in nil },
          resolveURL: @escaping (MaterialRecord) -> URL?, onOpen: @escaping (MaterialRecord) -> Void,
          onQuickLook: @escaping (MaterialRecord) -> Void, onReveal: @escaping (MaterialRecord) -> Void,
          onFavorite: @escaping (MaterialRecord) -> Void, onRemove: @escaping (Set<UUID>) -> Void,
@@ -50,6 +52,7 @@ struct MaterialListView: NSViewRepresentable {
          onCopy: ((Set<UUID>) -> Void)? = nil) {
         self.items = items; _selection = selection; self.theme = theme
         self.courseName = courseName; self.courseColor = courseColor; self.resolveURL = resolveURL
+        self.folderColor = folderColor
         self.onOpen = onOpen; self.onQuickLook = onQuickLook; self.onReveal = onReveal
         self.onFavorite = onFavorite; self.onRemove = onRemove
         self.browserRows = browserRows; self.onToggleFolder = onToggleFolder; self.onOpenFolder = onOpenFolder
@@ -202,7 +205,7 @@ struct MaterialListView: NSViewRepresentable {
                 ?? MaterialAnimatedRow(frame: .zero)
             view.identifier = identifier
             guard parent.rows.indices.contains(row) else { return nil }
-            view.configure(id: parent.rows[row].id, depth: parent.rows[row].depth, theme: parent.theme, reduceMotion: parent.reduceMotion)
+            configure(view, row: parent.rows[row])
             return view
         }
 
@@ -215,7 +218,7 @@ struct MaterialListView: NSViewRepresentable {
             let view: NSView
             switch identifier.rawValue {
             case "selection":
-                view = tableView.makeView(withIdentifier: identifier, owner: self) as? MaterialSelectionCell ?? MaterialSelectionCell(frame: .zero)
+                return nil // The checkbox belongs to the indented row surface, not a fixed column.
             case "name":
                 if parent.rows[row].folder != nil {
                     let folderID = NSUserInterfaceItemIdentifier("folderName")
@@ -271,8 +274,7 @@ struct MaterialListView: NSViewRepresentable {
             guard let table else { return }
             table.enumerateAvailableRowViews { rowView, row in
                 guard self.parent.rows.indices.contains(row) else { return }
-                (rowView as? MaterialAnimatedRow)?.configure(id: self.parent.rows[row].id, depth: self.parent.rows[row].depth,
-                                                            theme: self.parent.theme, reduceMotion: self.parent.reduceMotion)
+                if let rowView = rowView as? MaterialAnimatedRow { self.configure(rowView, row: self.parent.rows[row]) }
                 for column in table.tableColumns.indices {
                     if let view = table.view(atColumn: column, row: row, makeIfNecessary: false) {
                         self.configure(view, row: self.parent.rows[row],
@@ -282,17 +284,26 @@ struct MaterialListView: NSViewRepresentable {
             }
         }
 
-        private func configure(_ view: NSView, row: MaterialBrowserRow, column: String) {
-            if let cell = view as? MaterialSelectionCell {
-                let selected = row.materialIDs.intersection(parent.selection)
-                cell.configure(title: row.title, state: selected.isEmpty ? .off : (selected == row.materialIDs ? .on : .mixed), editing: parent.editing, enabled: !row.materialIDs.isEmpty) { [weak self] in
+        private func configure(_ view: MaterialAnimatedRow, row: MaterialBrowserRow) {
+            let color: Color
+            if let folder = row.folder { color = folder.colorHex.map { Color(hex: $0) } ?? parent.courseColor(folder.courseID) }
+            else if let material = row.material { color = material.folderID.flatMap(parent.folderColor) ?? parent.courseColor(material.courseID) }
+            else { color = parent.theme.controlAccent }
+            view.configure(id: row.id, depth: row.depth, theme: parent.theme, reduceMotion: parent.reduceMotion,
+                           selectionColor: parent.editing ? color : nil)
+            let selected = row.materialIDs.intersection(parent.selection)
+            view.selectionButton.configure(title: row.title, state: selected.isEmpty ? .off : (selected == row.materialIDs ? .on : .mixed),
+                                           editing: parent.editing, enabled: !row.materialIDs.isEmpty, tint: NSColor(color)) { [weak self] in
                     guard let self else { return }
                     var ids = self.parent.selection
                     if row.materialIDs.isSubset(of: ids) { ids.subtract(row.materialIDs) } else { ids.formUnion(row.materialIDs) }
                     self.parent.selection = ids
                     self.synchronizing = true; self.synchronizeSelection(); self.refreshVisibleRows(); self.synchronizing = false
-                }
-            } else if let material = row.material {
+            }
+        }
+
+        private func configure(_ view: NSView, row: MaterialBrowserRow, column: String) {
+            if let material = row.material {
                 if let cell = view as? MaterialNameCell {
                     cell.configure(material: material, course: parent.courseName(material.courseID), color: parent.courseColor(material.courseID), theme: parent.theme, depth: row.depth)
                 } else if let cell = view as? MaterialCategoryCell { cell.configure(material.category, theme: parent.theme) }
@@ -574,7 +585,9 @@ final class MaterialNativeTable: NSTableView {
 }
 
 final class MaterialAnimatedRow: NSTableRowView {
+    let selectionButton = MaterialSelectionButton(frame: .zero)
     private let surface = CALayer()
+    private var selectionColor: NSColor?
     private var theme = AppTheme(hex: ColorPalette.defaultAccent)
     private var reduceMotion = false
     private(set) var isHovered = false
@@ -599,17 +612,19 @@ final class MaterialAnimatedRow: NSTableRowView {
         surface.cornerRadius = 10
         surface.borderWidth = 1
         layer?.insertSublayer(surface, at: 0)
+        addSubview(selectionButton)
         updateSurface(animated: false)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(id: UUID, depth: Int, theme: AppTheme, reduceMotion: Bool) {
+    func configure(id: UUID, depth: Int, theme: AppTheme, reduceMotion: Bool, selectionColor: Color? = nil) {
         if representedID != id { setHovered(false, animated: false); representedID = id }
         if self.depth != depth { self.depth = depth; needsLayout = true }
         let changed = self.theme.inkRGB != theme.inkRGB || self.theme.isDark != theme.isDark
-            || self.reduceMotion != reduceMotion
+            || self.reduceMotion != reduceMotion || self.selectionColor != selectionColor.map(NSColor.init)
         self.theme = theme; self.reduceMotion = reduceMotion
+        self.selectionColor = selectionColor.map(NSColor.init)
         if reduceMotion { stopAnimations() }
         if changed { updateSurface(animated: false) }
     }
@@ -619,6 +634,8 @@ final class MaterialAnimatedRow: NSTableRowView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         surface.frame = highlightFrame
         CATransaction.commit()
+        selectionButton.frame = NSRect(x: highlightFrame.minX + 4, y: bounds.midY - 9, width: 18, height: 18)
+        if subviews.last !== selectionButton { addSubview(selectionButton, positioned: .above, relativeTo: nil) }
     }
 
     override func drawBackground(in dirtyRect: NSRect) {}
@@ -643,8 +660,9 @@ final class MaterialAnimatedRow: NSTableRowView {
         let fill: NSColor
         let border: NSColor
         if isSelected {
-            fill = ink.withAlphaComponent(active ? (theme.isDark ? 0.22 : 0.12) : 0.08)
-            border = ink.withAlphaComponent(active ? 0.55 : 0.25)
+            let selectedInk = selectionColor ?? ink
+            fill = selectedInk.withAlphaComponent(active ? (theme.isDark ? 0.22 : 0.12) : 0.08)
+            border = selectedInk.withAlphaComponent(active ? 0.55 : 0.25)
         } else if isHovered && active {
             fill = ink.withAlphaComponent(theme.isDark ? 0.12 : 0.055)
             border = ink.withAlphaComponent(0.23)
@@ -828,21 +846,41 @@ private final class MaterialInfoCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-private final class MaterialSelectionCell: NSTableCellView {
-    private let button = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private var action: (() -> Void)?
+final class MaterialSelectionButton: NSButton {
+    private(set) var tint: NSColor = .controlAccentColor
+    private var onToggle: (() -> Void)?
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        button.target = self; button.action = #selector(toggle)
-        button.translatesAutoresizingMaskIntoConstraints = false; addSubview(button)
-        NSLayoutConstraint.activate([button.centerXAnchor.constraint(equalTo: centerXAnchor), button.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        setButtonType(.switch); title = ""; isBordered = false; allowsMixedState = true
+        target = self; action = #selector(toggle)
+        setAccessibilityRole(.checkBox)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func configure(title: String, state: NSControl.StateValue, editing: Bool, enabled: Bool, action: @escaping () -> Void) {
-        button.state = state; button.isHidden = !editing; button.isEnabled = enabled
-        button.setAccessibilityLabel("选择：\(title)"); self.action = action
+    func configure(title: String, state: NSControl.StateValue, editing: Bool, enabled: Bool, tint: NSColor, action: @escaping () -> Void) {
+        self.state = state; isHidden = !editing; isEnabled = enabled; self.tint = tint
+        setAccessibilityLabel("选择：\(title)"); self.onToggle = action; needsDisplay = true
     }
-    @objc private func toggle() { action?() }
+    override func draw(_ dirtyRect: NSRect) {
+        let box = bounds.insetBy(dx: 1, dy: 1)
+        let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+        if state == .off {
+            NSColor.quaternaryLabelColor.withAlphaComponent(isEnabled ? 0.16 : 0.08).setFill(); path.fill()
+            NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setStroke(); path.lineWidth = 1; path.stroke()
+        } else {
+            tint.withAlphaComponent(isEnabled ? 1 : 0.35).setFill(); path.fill()
+            let rgb = tint.usingColorSpace(.deviceRGB) ?? tint
+            let brightness = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+            (brightness > 0.65 ? NSColor.black : .white).setStroke()
+            let mark = NSBezierPath(); mark.lineWidth = 2; mark.lineCapStyle = .round; mark.lineJoinStyle = .round
+            if state == .mixed { mark.move(to: NSPoint(x: 5, y: bounds.midY)); mark.line(to: NSPoint(x: 13, y: bounds.midY)) }
+            else {
+                mark.move(to: NSPoint(x: 4.5, y: bounds.midY)); mark.line(to: NSPoint(x: 7.5, y: bounds.midY + (isFlipped ? 3 : -3)))
+                mark.line(to: NSPoint(x: 13.5, y: bounds.midY + (isFlipped ? -4 : 4)))
+            }
+            mark.stroke()
+        }
+    }
+    @objc private func toggle() { onToggle?() }
 }
 
 private final class MaterialFavoriteCell: NSTableCellView {

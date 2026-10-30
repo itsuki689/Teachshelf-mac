@@ -6,15 +6,15 @@ import TeachshelfCore
 @testable import Teachshelf
 
 struct ScheduleCursorTests {
-    @Test func automaticSamplesAdvanceOnlyOnTenMinuteBoundariesAndCatchUpAfterSleep() {
+    @Test func automaticSamplesAdvanceEveryMinuteAndCatchUpAfterSleep() {
         let launch = Date(timeIntervalSince1970: 1_800_000_123)
-        for (elapsed, expected): (Double, Double) in [(0, 0), (599, 0), (600, 600), (1199, 600), (1200, 1200), (7_299, 7_200)] {
+        for (elapsed, expected): (Double, Double) in [(0, 0), (59, 0), (60, 60), (119, 60), (120, 120), (599, 540), (600, 600), (7_299, 7_260)] {
             let now = launch.addingTimeInterval(elapsed)
-            #expect(ScheduleCursorTime.sample(at: now, launchedAt: launch, refresh: .tenMinutes) == launch.addingTimeInterval(expected))
+            #expect(ScheduleCursorTime.sample(at: now, launchedAt: launch, refresh: .everyMinute) == launch.addingTimeInterval(expected))
             #expect(ScheduleCursorTime.sample(at: now, launchedAt: launch, refresh: .onLaunch) == launch)
         }
         let adjustedClock = launch.addingTimeInterval(-300)
-        #expect(ScheduleCursorTime.sample(at: adjustedClock, launchedAt: launch, refresh: .tenMinutes) == adjustedClock)
+        #expect(ScheduleCursorTime.sample(at: adjustedClock, launchedAt: launch, refresh: .everyMinute) == adjustedClock)
     }
 
     @Test func currentColumnAndTimeFollowBeijingDateAcrossMidnight() throws {

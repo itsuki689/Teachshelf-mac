@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import TeachshelfCore
 
 struct MaterialBrowserRow: Identifiable, Equatable {
@@ -31,6 +32,13 @@ struct MaterialBrowserSection: Identifiable {
 }
 
 @MainActor extension AppStore {
+    func materialFolderColor(_ id: UUID) -> Color? {
+        guard let folder = state.materialFolders.first(where: { $0.id == id }) else { return nil }
+        return folder.colorHex.map { Color(hex: $0) } ?? courseColor(folder.courseID)
+    }
+    func materialSelectionColor(_ material: MaterialRecord) -> Color {
+        material.folderID.flatMap(materialFolderColor) ?? courseColor(material.courseID)
+    }
     var materialBrowserRows: [MaterialBrowserRow] {
         guard currentCourseID != nil || navigation == .unassigned else { return visibleMaterials.map { .file($0) } }
         let courseID = currentCourseID

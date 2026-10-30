@@ -169,6 +169,7 @@ struct LibraryWorkspace: View {
                          selection: Binding(get: { store.selectedMaterialIDs }, set: { store.selectMaterials($0) }),
                          theme: theme,
                          courseName: { store.courseName($0) }, courseColor: { store.courseColor($0) },
+                         folderColor: { store.materialFolderColor($0) },
                          resolveURL: { try? store.repository.resolveURL($0) },
                          onOpen: { store.openMaterial($0) },
                          onQuickLook: { QuickLookController.shared.show(try? store.repository.resolveURL($0)) },
@@ -234,12 +235,13 @@ struct LibraryWorkspace: View {
     private func coverCard(_ material: MaterialRecord) -> some View {
         MaterialCoverCard(material: material, url: try? store.repository.resolveURL(material),
                           courseName: store.courseName(material.courseID), courseColor: store.courseColor(material.courseID),
-                          selected: store.selectedMaterialIDs.contains(material.id))
+                          selected: store.selectedMaterialIDs.contains(material.id),
+                          selectionColor: store.materialEditing ? store.materialSelectionColor(material) : nil)
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
                 if store.materialEditing {
                     Toggle("选择：\(material.title)", isOn: Binding(get: { store.selectedMaterialIDs.contains(material.id) }, set: { _ in selectCover(material.id, extending: true) }))
-                        .toggleStyle(.checkbox).labelsHidden().padding(8)
+                        .toggleStyle(.checkbox).tint(store.materialSelectionColor(material)).labelsHidden().padding(8)
                 }
             }
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(reorderTargetID == material.id ? theme.ink : .clear, lineWidth: 2).allowsHitTesting(false) }
@@ -316,7 +318,7 @@ struct LibraryWorkspace: View {
                     var ids = store.selectedMaterialIDs
                     if selected { ids.formUnion(row.materialIDs) } else { ids.subtract(row.materialIDs) }
                     store.selectMaterials(ids)
-                })).toggleStyle(.checkbox).labelsHidden().disabled(row.materialIDs.isEmpty)
+                })).toggleStyle(.checkbox).tint(store.materialFolderColor(folder.id) ?? store.courseColor(folder.courseID)).labelsHidden().disabled(row.materialIDs.isEmpty)
                     .opacity(store.materialEditing ? 1 : 0).allowsHitTesting(store.materialEditing).accessibilityHidden(!store.materialEditing)
             Image(systemName: row.isExpanded ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
             Image(systemName: "folder.fill").font(.system(size: 28)).foregroundStyle(folder.colorHex.map { Color(hex: $0) } ?? store.courseColor(folder.courseID))

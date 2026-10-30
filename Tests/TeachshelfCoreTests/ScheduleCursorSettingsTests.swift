@@ -5,6 +5,14 @@ import Testing
 struct ScheduleCursorSettingsTests {
     private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==")!
 
+    @Test func minuteRefreshReusesTheExistingStoredValueAndKeepsLaunchOnlyChoice() throws {
+        let decoder = JSONDecoder(), encoder = JSONEncoder()
+        #expect(try decoder.decode(ScheduleCursorRefresh.self, from: Data("\"tenMinutes\"".utf8)) == .everyMinute)
+        #expect(try encoder.encode(ScheduleCursorRefresh.everyMinute) == Data("\"tenMinutes\"".utf8))
+        #expect(try decoder.decode(ScheduleCursorRefresh.self, from: Data("\"onLaunch\"".utf8)) == .onLaunch)
+        #expect(ScheduleCursorSettings.default.refresh == .everyMinute)
+    }
+
     @Test func olderLibraryLoadsDefaultsWithoutRewritingRecordsOrIndex() throws {
         let root = sandbox(); defer { try? FileManager.default.removeItem(at: root) }
         let expected: LibraryState

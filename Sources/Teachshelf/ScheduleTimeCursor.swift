@@ -4,9 +4,9 @@ import TeachshelfCore
 
 /// The sample is anchored to app launch, so switching views does not reset it.
 enum ScheduleCursorTime {
-    static let interval: TimeInterval = 600
+    static let interval: TimeInterval = 60
     static func sample(at date: Date, launchedAt: Date, refresh: ScheduleCursorRefresh) -> Date {
-        guard refresh == .tenMinutes else { return launchedAt }
+        guard refresh == .everyMinute else { return launchedAt }
         guard date >= launchedAt else { return date }
         return launchedAt.addingTimeInterval(floor(date.timeIntervalSince(launchedAt) / interval) * interval)
     }

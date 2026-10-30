@@ -105,8 +105,7 @@ import TeachshelfCore
             #expect(table.rect(ofColumn: nameColumn) == originalNameRect)
             #expect(table.frame == originalFrame)
             func checkbox(_ row: Int) throws -> NSButton {
-                let cell = try #require(table.view(atColumn: column, row: row, makeIfNecessary: true))
-                return try #require(cell.subviews.compactMap { $0 as? NSButton }.first)
+                try #require(table.rowView(atRow: row, makeIfNecessary: true) as? MaterialAnimatedRow).selectionButton
             }
             try checkbox(0).performClick(nil)
             try checkbox(1).performClick(nil)
@@ -153,6 +152,8 @@ import TeachshelfCore
             let outer = try store.repository.createMaterialFolder(name: "01 复习", courseID: course.id, materialIDs: [items[0].id])
             let inner = try store.repository.createMaterialFolder(name: "练习", courseID: course.id, parentID: outer.id, materialIDs: [items[1].id])
             let empty = try store.repository.createMaterialFolder(name: "02 空文件夹", courseID: course.id)
+            try store.repository.updateMaterialFolder(id: outer.id, name: outer.name, colorHex: "#8058A1")
+            try store.repository.updateMaterialFolder(id: inner.id, name: inner.name, colorHex: "#AC633C")
             store.reload(); store.navigate(to: .course(course.id))
             #expect(store.materialBrowserRows.map(\.id) == [outer.id, empty.id, items[2].id])
             #expect(store.materialBrowserSelectableIDs == Set(items.map(\.id)))
@@ -187,6 +188,21 @@ import TeachshelfCore
             #expect(grandchildRow.highlightFrame.maxX == rootRow.highlightFrame.maxX)
             #expect(childRow.layer?.sublayers?.first?.frame == childRow.highlightFrame)
             #expect(grandchildRow.layer?.sublayers?.first?.frame == grandchildRow.highlightFrame)
+            #expect(childRow.selectionButton.frame.minX == childRow.highlightFrame.minX + 4)
+            #expect(grandchildRow.selectionButton.frame.minX == grandchildRow.highlightFrame.minX + 4)
+            #expect(childRow.selectionButton.tint == NSColor(Color(hex: "#8058A1")))
+            #expect(grandchildRow.selectionButton.tint == NSColor(Color(hex: "#AC633C")))
+            let buttonPoint = grandchildRow.selectionButton.convert(NSPoint(x: 9, y: 9), to: grandchildRow.superview)
+            #expect(grandchildRow.hitTest(buttonPoint) === grandchildRow.selectionButton)
+            grandchildRow.selectionButton.performClick(nil)
+            let parentRow = try #require(table.rowView(atRow: 0, makeIfNecessary: true) as? MaterialAnimatedRow)
+            #expect(parentRow.selectionButton.state == .mixed)
+            #expect(store.selectedMaterialIDs == [items[1].id])
+            let fill = try #require(grandchildRow.layer?.sublayers?.first?.backgroundColor).components
+            let color = try #require(NSColor(Color(hex: "#AC633C")).usingColorSpace(.extendedSRGB))
+            #expect(abs(try #require(fill)[0] - color.redComponent) < 0.001)
+            grandchildRow.selectionButton.performClick(nil)
+            #expect(store.selectedMaterialIDs.isEmpty)
             let guides = MaterialFolderGuide.project(expanded) { $0.id == outer.id ? "#8058A1" : "#AC633C" }
             #expect(guides.count == 2)
             #expect(guides[0].firstChild == 1 && guides[0].lastChild == 3)
@@ -201,9 +217,7 @@ import TeachshelfCore
             #expect(outerMarker.maxY == table.rect(ofRow: 3).maxY - 4)
             #expect(innerMarker.height == table.rowHeight - 8)
             #expect(native.folderGuideController.layer(for: outer.id)?.animationKeys()?.isEmpty != false)
-            let selectionColumn = table.column(withIdentifier: .init("selection"))
-            let selectionCell = try #require(table.view(atColumn: selectionColumn, row: 0, makeIfNecessary: true))
-            try #require(selectionCell.subviews.compactMap { $0 as? NSButton }.first).performClick(nil)
+            try #require(table.rowView(atRow: 0, makeIfNecessary: true) as? MaterialAnimatedRow).selectionButton.performClick(nil)
             #expect(store.selectedMaterialIDs == Set(items.prefix(2).map(\.id)))
             store.toggleMaterialFolder(outer.id)
             host.rootView = list(items: store.materialBrowserRows.compactMap(\.material), store: store, editing: true)
@@ -215,6 +229,11 @@ import TeachshelfCore
             #expect(store.expandedMaterialFolderIDs.isEmpty)
             #expect(store.materialBrowserRows.map(\.id) == [inner.id, items[0].id])
             #expect(store.materialBrowserRows.allSatisfy { $0.depth == 0 })
+            host.rootView = list(items: store.materialBrowserRows.compactMap(\.material), store: store, editing: true)
+            settle(host)
+            let scopedFile = try #require(table.rowView(atRow: 1, makeIfNecessary: true) as? MaterialAnimatedRow)
+            #expect(scopedFile.selectionButton.tint == NSColor(Color(hex: "#8058A1")))
+            #expect(scopedFile.selectionButton.frame.minX == scopedFile.highlightFrame.minX + 4)
         }
     }
 
@@ -319,6 +338,7 @@ import TeachshelfCore
                          selection: Binding(get: { store.selectedMaterialIDs }, set: { store.selectMaterials($0) }),
                          theme: AppTheme(hex: store.state.accentColor),
                          courseName: { store.courseName($0) }, courseColor: { store.courseColor($0) },
+                         folderColor: { store.materialFolderColor($0) },
                          resolveURL: { try? store.repository.resolveURL($0) },
                          onOpen: { _ in }, onQuickLook: { _ in }, onReveal: { _ in },
                          onFavorite: { _ in }, onRemove: { _ in },
