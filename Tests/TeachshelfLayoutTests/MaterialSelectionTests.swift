@@ -194,6 +194,7 @@ import TeachshelfCore
             #expect(grandchildRow.selectionButton.tint == NSColor(Color(hex: "#AC633C")))
             let selectionColumn = table.column(withIdentifier: .init("selection"))
             let selectionCell = try #require(table.view(atColumn: selectionColumn, row: 2, makeIfNecessary: true))
+            #expect(selectionCell.isAccessibilityElement())
             #expect(selectionCell.accessibilityChildren()?.compactMap { $0 as? NSButton } == [grandchildRow.selectionButton])
             #expect(grandchildRow.selectionButton.accessibilityParent() as? NSView === selectionCell)
             let buttonPoint = grandchildRow.selectionButton.convert(NSPoint(x: 9, y: 9), to: grandchildRow.superview)

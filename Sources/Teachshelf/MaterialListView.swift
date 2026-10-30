@@ -852,6 +852,14 @@ private final class MaterialInfoCell: NSTableCellView {
 private final class MaterialSelectionAccessibilityCell: NSTableCellView {
     private weak var selectionButton: MaterialSelectionButton?
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.cell)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
         selectionButton?.accessibilityContainer = nil
