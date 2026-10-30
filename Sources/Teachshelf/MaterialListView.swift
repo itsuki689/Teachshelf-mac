@@ -218,7 +218,8 @@ struct MaterialListView: NSViewRepresentable {
             let view: NSView
             switch identifier.rawValue {
             case "selection":
-                return nil // The checkbox belongs to the indented row surface, not a fixed column.
+                view = tableView.makeView(withIdentifier: identifier, owner: self) as? MaterialSelectionAccessibilityCell
+                    ?? MaterialSelectionAccessibilityCell(frame: .zero)
             case "name":
                 if parent.rows[row].folder != nil {
                     let folderID = NSUserInterfaceItemIdentifier("folderName")
@@ -846,7 +847,27 @@ private final class MaterialInfoCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+// Keep the checkbox in the table's accessibility cell even when its visual
+// position follows the row indentation beyond the fixed selection column.
+private final class MaterialSelectionAccessibilityCell: NSTableCellView {
+    private weak var selectionButton: MaterialSelectionButton?
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        selectionButton?.accessibilityContainer = nil
+        selectionButton = (superview as? MaterialAnimatedRow)?.selectionButton
+        selectionButton?.accessibilityContainer = self
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let selectionButton, !selectionButton.isHidden else { return [] }
+        return [selectionButton]
+    }
+}
+
 final class MaterialSelectionButton: NSButton {
+    weak var accessibilityContainer: NSView?
+    override func accessibilityParent() -> Any? { accessibilityContainer ?? super.accessibilityParent() }
     private(set) var tint: NSColor = .controlAccentColor
     private var onToggle: (() -> Void)?
     override init(frame frameRect: NSRect) {
