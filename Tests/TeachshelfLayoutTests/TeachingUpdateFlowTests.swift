@@ -262,6 +262,10 @@ import TeachshelfCore
         let proposals = controller.proposals.map(\.id)
         controller.restoreLogin(connection)
         #expect(controller.hasReview && controller.proposals.map(\.id) == proposals && !controller.reading)
+        controller.status = "登录已失效"
+        controller.restoreLogin(connection, retrySession: true); await controller.operation?.value
+        #expect(controller.hasReview && controller.proposals.map(\.id) == proposals && !controller.showWeb)
+        #expect(controller.status == "登录已自动恢复，可检查课程更新。")
     }
 
     @Test(arguments: ["login", "account", "cancel"]) func automaticLoginFailureKeepsManualRecoveryAvailable(reason: String) async throws {

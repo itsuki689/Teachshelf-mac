@@ -46,7 +46,11 @@ struct TeachingWebsiteSheet: View {
             TeachingSessionControls(session: controller.client.loginSession, restore: {
                 if let connection = loginConnection { controller.restoreLogin(connection) }
             }, retry: {
-                controller.showWeb = true; controller.client.retryLogin()
+                if let connection = loginConnection { controller.restoreLogin(connection, retrySession: true) }
+                else {
+                    controller.showWeb = true; controller.status = "正在重新验证登录，请查看网页登录状态。"
+                    controller.client.retryLogin()
+                }
             }).disabled(working)
             Divider()
             HStack(spacing: 0) {

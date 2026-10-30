@@ -38,14 +38,16 @@ import TeachshelfCore
     }
     func openCourse(_ remoteID: String = "411") { showWeb = true; (transport ?? client).open(TeachingWebsite.courseURL(remoteID)) }
     /// Verify the remembered session on opening the panel, without discovering or importing updates.
-    func restoreLogin(_ connection: TeachingConnection) {
-        guard !reading, !updating, !hasReview else { return }
+    func restoreLogin(_ connection: TeachingConnection, retrySession: Bool = false) {
+        guard !reading, !updating, !hasReview || retrySession else { return }
         reading = true; showWeb = true; status = "正在自动恢复教学网站登录…"
         operation = Task { [weak self] in
             guard let self else { return }
             let worker = self.transport ?? self.client; self.worker = worker
             defer { self.worker = nil; self.reading = false; self.operation = nil }
             do {
+                if retrySession, self.transport == nil { await self.client.loginSession.retry() }
+                try Task.checkCancellation()
                 try await worker.load(TeachingWebsite.courseURL(connection.remoteCourseID))
                 let page = try await worker.read(); try Task.checkCancellation()
                 try self.verify(page, connection)
