@@ -132,6 +132,7 @@ struct ContentView: View {
                                          count: store.state.materials.filter { $0.courseID == course.id }.count,
                                          isSelected: store.navigation == .course(course.id),
                                          showBorders: store.state.showCourseBorders,
+                                         showSelectionEffect: store.state.showCourseSelectionEffect,
                                          onSelect: { store.navigate(to: .course(course.id)) },
                                          onEdit: {
                                              guard store.beforeLeavingMaterial?() != false else { return }

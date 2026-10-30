@@ -7,6 +7,7 @@ struct CourseSidebarRow: View {
     let count: Int
     let isSelected: Bool
     let showBorders: Bool
+    let showSelectionEffect: Bool
     let onSelect: () -> Void
     let onEdit: () -> Void
 
@@ -23,8 +24,10 @@ struct CourseSidebarRow: View {
     }
 
     private var shouldAnimate: Bool {
-        isVisible && isWindowActive && !reduceMotion && wave.phase != .idle && wave.phase != .settled
+        isVisible && isWindowActive && !reduceMotion && wave.animationInterval != nil
     }
+
+    private var selectedPhase: CoursePixelTide.Phase { showSelectionEffect ? .selected : .settled }
 
     private var showsCount: Bool { isHovered || isSelected }
     private let countWidth: CGFloat = 25
@@ -114,7 +117,7 @@ struct CourseSidebarRow: View {
         }
         .onAppear {
             isVisible = true
-            wave = CoursePixelTide(phase: isSelected ? .settled : .idle)
+            wave = CoursePixelTide(phase: isSelected ? selectedPhase : .idle)
         }
         .onDisappear {
             isVisible = false
@@ -122,8 +125,8 @@ struct CourseSidebarRow: View {
             wave = CoursePixelTide()
         }
         .onChange(of: isSelected) { _, selected in
-            guard !reduceMotion, isVisible, isWindowActive else {
-                wave = CoursePixelTide(phase: selected ? .settled : .idle)
+            guard !reduceMotion, isVisible, isWindowActive, !selected || showSelectionEffect else {
+                wave = CoursePixelTide(phase: selected ? selectedPhase : .idle)
                 return
             }
             let now = Date()
@@ -136,7 +139,11 @@ struct CourseSidebarRow: View {
         .onChange(of: controlActiveState) { _, _ in settleInactiveWindow() }
         .onChange(of: scenePhase) { _, _ in settleInactiveWindow() }
         .onChange(of: reduceMotion) { _, _ in
-            wave = CoursePixelTide(phase: isSelected ? .settled : .idle)
+            wave = CoursePixelTide(phase: isSelected ? selectedPhase : .idle)
+        }
+        .onChange(of: showSelectionEffect) { _, enabled in
+            guard isSelected else { return }
+            wave = wave.settled(at: Date(), breathing: enabled)
         }
         .task(id: wave) { @MainActor in
             guard let duration = wave.finishAfter else { return }
@@ -144,7 +151,7 @@ struct CourseSidebarRow: View {
             catch { return }
             guard !Task.isCancelled else { return }
             if isSelected {
-                wave = wave.settled(at: Date())
+                wave = wave.settled(at: Date(), breathing: showSelectionEffect)
             } else if isHovered && isWindowActive && !reduceMotion {
                 // Once a hover front reaches the divider, leave a static mosaic.
                 wave = wave.phase == .hover ? wave.settled(at: Date()) : CoursePixelTide(phase: .hover)
@@ -156,11 +163,12 @@ struct CourseSidebarRow: View {
 
     @ViewBuilder private var pixelBackground: some View {
         if shouldAnimate {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            // Only the selected row keeps a low-rate breathing animation.
+            TimelineView(.animation(minimumInterval: wave.animationInterval)) { timeline in
                 pixelCanvas(at: timeline.date)
             }
-        } else if wave.phase == .settled {
-            // Hover and selection stop scheduling frames after reaching the divider.
+        } else if wave.phase == .settled || wave.phase == .selected {
+            // Disabled effects and inactive windows schedule no animation frames.
             pixelCanvas(at: wave.startedAt)
         }
     }
@@ -177,13 +185,13 @@ struct CourseSidebarRow: View {
     private func settleInactiveWindow() {
         guard !isWindowActive else { return }
         isHovered = false
-        wave = CoursePixelTide(phase: isSelected ? .settled : .idle)
+        wave = CoursePixelTide(phase: isSelected ? selectedPhase : .idle)
     }
 }
 
 /// Time-derived frames avoid publishing row state 30 times a second.
-private struct CoursePixelTide: Hashable {
-    enum Phase: Hashable { case idle, hover, selecting, settled, receding, retracting }
+struct CoursePixelTide: Hashable {
+    enum Phase: Hashable { case idle, hover, selecting, selected, settled, receding, retracting }
 
     var phase: Phase = .idle
     var startedAt: Date = Date()
@@ -192,6 +200,14 @@ private struct CoursePixelTide: Hashable {
 
     private static let tile: Double = 6
     private static let advanceDuration: Double = 4.6
+
+    var animationInterval: TimeInterval? {
+        switch phase {
+        case .idle, .settled: return nil
+        case .selected: return 1.0 / 12
+        default: return 1.0 / 30
+        }
+    }
 
     var finishAfter: Double? {
         switch phase {
@@ -206,7 +222,7 @@ private struct CoursePixelTide: Hashable {
         let elapsed = max(0, date.timeIntervalSince(startedAt))
         switch phase {
         case .idle: return 0
-        case .settled: return 1
+        case .settled, .selected: return 1
         case .hover, .selecting:
             return min(1, initialProgress + elapsed / Self.advanceDuration)
         case .receding: return max(0, initialProgress - elapsed / 1.1)
@@ -214,22 +230,30 @@ private struct CoursePixelTide: Hashable {
         }
     }
 
-    func settled(at date: Date) -> Self {
+    func settled(at date: Date, breathing: Bool = false) -> Self {
         var result = self
-        result.phase = .settled
-        result.stoppedAt = date
+        result.phase = breathing ? .selected : .settled
+        // Resume the same breathing phase when re-enabling a frozen selection.
+        if breathing, let stoppedAt {
+            result.startedAt = date.addingTimeInterval(startedAt.timeIntervalSince(stoppedAt))
+        }
+        result.stoppedAt = breathing ? nil : (stoppedAt ?? date)
         return result
+    }
+
+    func elapsed(at date: Date) -> TimeInterval {
+        max(0, (stoppedAt ?? date).timeIntervalSince(startedAt))
     }
 
     func draw(in context: inout GraphicsContext, size: CGSize, at date: Date, accent: Color, dark: Bool) {
         let width = size.width
         let height = size.height
         guard width > 0, height > 0 else { return }
-        let elapsed = max(0, (stoppedAt ?? date).timeIntervalSince(startedAt))
+        let elapsed = elapsed(at: date)
         let progress = progress(at: date)
         guard progress > 0 else { return }
         let rows = max(1, Int(ceil(height / Self.tile)))
-        let full = phase == .settled || ((phase == .hover || phase == .selecting) && progress >= 1)
+        let full = phase == .settled || phase == .selected || ((phase == .hover || phase == .selecting) && progress >= 1)
         let plainEdge = phase == .retracting || phase == .receding
 
         for row in 0..<rows {

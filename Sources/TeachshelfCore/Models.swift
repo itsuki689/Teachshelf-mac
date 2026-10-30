@@ -155,10 +155,11 @@ public struct LibraryState: Codable, Hashable, Sendable {
     public var toolbarSettings: ToolbarSettings = .default
     public var scheduleCursor: ScheduleCursorSettings = .default
     public var showCourseBorders: Bool = true
+    public var showCourseSelectionEffect: Bool = true
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, courses, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, showCourseBorders
+        case schemaVersion, courses, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, showCourseBorders, showCourseSelectionEffect
     }
 
     public init(from decoder: Decoder) throws {
@@ -180,6 +181,8 @@ public struct LibraryState: Codable, Hashable, Sendable {
         scheduleCursor = values.contains(.scheduleCursor)
             ? try values.decode(ScheduleCursorSettings.self, forKey: .scheduleCursor) : .default
         showCourseBorders = values.contains(.showCourseBorders) ? try values.decode(Bool.self, forKey: .showCourseBorders) : true
+        showCourseSelectionEffect = values.contains(.showCourseSelectionEffect)
+            ? try values.decode(Bool.self, forKey: .showCourseSelectionEffect) : true
     }
 }
 

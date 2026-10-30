@@ -64,12 +64,14 @@ struct ThemeTests {
             try repository.saveCourse(course)
             try repository.saveAccentColor("  abcdef\n")
             try repository.saveCourseBorders(false)
+            try repository.saveCourseSelectionEffect(false)
             #expect(repository.state.accentColor == "#ABCDEF")
             #expect(!repository.state.showCourseBorders)
         }
         let reopened = try LibraryRepository(root: root)
         #expect(reopened.state.accentColor == "#ABCDEF")
         #expect(!reopened.state.showCourseBorders)
+        #expect(!reopened.state.showCourseSelectionEffect)
         #expect(reopened.state.courses == [course])
     }
 
@@ -212,6 +214,7 @@ struct ThemeTests {
         try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: false)
         #expect(throws: (any Error).self) { try repository.saveAccentColor("#3B72B8") }
         #expect(throws: (any Error).self) { try repository.saveCourseBorders(false) }
+        #expect(throws: (any Error).self) { try repository.saveCourseSelectionEffect(false) }
         #expect(repository.state == before)
         #expect(try Data(contentsOf: index) == bytes)
     }
@@ -222,6 +225,7 @@ struct ThemeTests {
         let repository = try LibraryRepository(root: sandbox.appendingPathComponent("Library"))
         try repository.saveAccentColor("#AE567C")
         try repository.saveCourseBorders(false)
+        try repository.saveCourseSelectionEffect(false)
         try repository.saveAppearance("dark")
         try repository.saveAppearanceTransition(AppearanceTransitionSettings(isEnabled: false, direction: .left, speed: 0.8,
                                                                           colorMode: .rainbow, colorHex: "#8058A1"))
@@ -230,6 +234,7 @@ struct ThemeTests {
         try repository.backup(to: backup)
         try repository.saveAccentColor("#967326")
         try repository.saveCourseBorders(true)
+        try repository.saveCourseSelectionEffect(true)
         try repository.saveAppearance("light")
         try repository.saveAppearanceTransition(.default)
         try repository.restore(from: backup)
@@ -268,11 +273,15 @@ struct ThemeTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         var encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(LibraryState())) as? [String: Any])
         encoded.removeValue(forKey: "showCourseBorders")
+        encoded.removeValue(forKey: "showCourseSelectionEffect")
         let index = root.appendingPathComponent("library.json")
-        try JSONSerialization.data(withJSONObject: encoded).write(to: index)
+        let oldBytes = try JSONSerialization.data(withJSONObject: encoded)
+        try oldBytes.write(to: index)
         do {
             let repository = try LibraryRepository(root: root)
             #expect(repository.state.showCourseBorders)
+            #expect(repository.state.showCourseSelectionEffect)
+            #expect(try Data(contentsOf: index) == oldBytes)
             try repository.saveCourseBorders(false)
         }
         for key in ["schemaVersion", "courses", "materials", "tasks", "customCategories", "accentColor", "appearance"] {
@@ -282,6 +291,9 @@ struct ThemeTests {
             #expect(throws: DecodingError.self) { try JSONDecoder().decode(LibraryState.self, from: data) }
         }
         encoded["showCourseBorders"] = NSNull()
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(LibraryState.self, from: JSONSerialization.data(withJSONObject: encoded)) }
+        encoded.removeValue(forKey: "showCourseBorders")
+        encoded["showCourseSelectionEffect"] = NSNull()
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(LibraryState.self, from: JSONSerialization.data(withJSONObject: encoded)) }
     }
 

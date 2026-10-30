@@ -38,4 +38,8 @@ extension LibraryRepository {
     public func saveCourseBorders(_ enabled: Bool) throws {
         try commit { $0.showCourseBorders = enabled }
     }
+
+    public func saveCourseSelectionEffect(_ enabled: Bool) throws {
+        try commit { $0.showCourseSelectionEffect = enabled }
+    }
 }
