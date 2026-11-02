@@ -30,8 +30,8 @@ struct WorkspaceToolbarActions: View {
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var settingsRotation: Double = 0
-    @StateObject private var updateFeedback = ToolbarUpdateFeedback()
-    @ViewState private var importTrigger = 0
+    @StateObject private var updateFeedback = ToolbarActionFeedback()
+    @StateObject private var importFeedback = ToolbarActionFeedback()
     @ViewState private var createRotation: Double = 0
     @ViewState private var showingCreateMenu = false
     @ViewState private var pendingCreateAction: (() -> Void)?
@@ -65,15 +65,16 @@ struct WorkspaceToolbarActions: View {
         .onChange(of: actions) { _, value in
             if !value.contains(.create) { showingCreateMenu = false }
             if !value.contains(.update) { updateFeedback.cancel() }
+            if !value.contains(.importMaterials) { importFeedback.cancel() }
         }
-        .onChange(of: store.workspaceLocation) { _, _ in updateFeedback.cancel() }
+        .onChange(of: store.workspaceLocation) { _, _ in updateFeedback.cancel(); importFeedback.cancel() }
         .onChange(of: showingCreateMenu) { _, expanded in
             withAnimation(reduceMotion ? nil : .easeOut(duration: expanded ? 0.72 : 0.18)) {
                 // Three full turns plus 45 degrees; closing completes the final quarter-turn.
                 createRotation += expanded ? 1_125 : 315
             }
         }
-        .onDisappear { showingCreateMenu = false; updateFeedback.cancel() }
+        .onDisappear { showingCreateMenu = false; updateFeedback.cancel(); importFeedback.cancel() }
     }
 
     @ViewBuilder private func actionButton(_ action: ToolbarAction) -> some View {
@@ -130,23 +131,13 @@ struct WorkspaceToolbarActions: View {
         switch action {
         case .update:
             Image(systemName: action.symbol)
-                .rotationEffect(.degrees(updateFeedback.rotation))
+                .rotationEffect(.degrees(updateFeedback.progress * 360))
         case .settings:
             Image(systemName: action.symbol)
                 .rotationEffect(.degrees(settingsRotation))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.42), value: settingsRotation)
         case .importMaterials:
-            if reduceMotion {
-                ToolbarImportArtwork(phase: 0)
-            } else {
-                ToolbarImportArtwork(phase: 0)
-                    .keyframeAnimator(initialValue: 0.0, trigger: importTrigger) { _, phase in
-                        ToolbarImportArtwork(phase: phase)
-                    } keyframes: { _ in
-                        MoveKeyframe(0.0)
-                        LinearKeyframe(1.0, duration: 0.4)
-                    }
-            }
+            ToolbarImportArtwork(phase: reduceMotion ? 0 : importFeedback.progress)
         default:
             Image(systemName: action.symbol)
         }
@@ -155,6 +146,7 @@ struct WorkspaceToolbarActions: View {
     private func activate(_ action: ToolbarAction) {
         guard !store.isBusy else { return }
         if action != .update { updateFeedback.cancel() }
+        if action != .importMaterials { importFeedback.cancel() }
         switch action {
         case .update:
             guard !store.state.teachingConnections.isEmpty, !store.showingTeachingWebsite else { return }
@@ -170,7 +162,12 @@ struct WorkspaceToolbarActions: View {
             } else { store.navigate(to: .settings) }
             if store.workspaceLocation != previous, !reduceMotion { settingsRotation += 360 }
         case .importMaterials:
-            if store.chooseImport(), !reduceMotion { importTrigger += 1 }
+            let repository = store.repository
+            let location = store.workspaceLocation
+            importFeedback.start(reduceMotion: reduceMotion) {
+                guard store.repository === repository, store.workspaceLocation == location else { return }
+                store.chooseImport()
+            }
         case .schedule:
             store.navigate(to: .schedule)
             if store.navigation == .schedule { store.scheduleSelection.planFilter = .all }
@@ -186,6 +183,7 @@ struct WorkspaceToolbarActions: View {
     private func toggleCreateMenu() {
         guard !store.isBusy else { return }
         updateFeedback.cancel()
+        importFeedback.cancel()
         showingCreateMenu.toggle()
     }
 
@@ -222,8 +220,13 @@ private struct ToolbarPlusArtwork: Shape {
     }
 }
 
-private struct ToolbarImportArtwork: View {
-    let phase: Double
+struct ToolbarImportArtwork: View, Animatable {
+    var phase: Double
+    var animatableData: Double {
+        get { phase }
+        set { phase = newValue }
+    }
+    private var cycle: Double { phase.truncatingRemainder(dividingBy: 1) }
     var body: some View {
         ZStack {
             Path { path in
@@ -235,8 +238,8 @@ private struct ToolbarImportArtwork: View {
                 path.addLine(to: CGPoint(x: 17, y: 6))
             }.stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             ZStack {
-                arrow.offset(y: phase * 16)
-                arrow.offset(y: (phase - 1) * 16)
+                arrow.offset(y: cycle * 16)
+                arrow.offset(y: (cycle - 1) * 16)
             }.frame(width: 14, height: 16).clipped().offset(y: -3)
         }.frame(width: 18, height: 18).accessibilityHidden(true)
     }

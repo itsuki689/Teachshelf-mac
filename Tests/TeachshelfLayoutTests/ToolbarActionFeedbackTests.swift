@@ -3,9 +3,9 @@ import SwiftUI
 import Testing
 @testable import Teachshelf
 
-@MainActor @Suite(.serialized) struct ToolbarUpdateFeedbackTests {
+@MainActor @Suite(.serialized) struct ToolbarActionFeedbackTests {
     @Test func mountedFeedbackDrawsIntermediateFramesBeforeSlowPresentationAndCoalescesRepeatedClicks() throws {
-        let feedback = ToolbarUpdateFeedback(), frames = RotationFrames()
+        let feedback = ToolbarActionFeedback(), frames = RotationFrames()
         let (window, host) = makeHost(feedback: feedback, frames: frames)
         defer { feedback.cancel(); window.close() }
         try waitUntil { frames.values.contains(0) }
@@ -21,13 +21,13 @@ import Testing
         #expect(presentations == 0)
         try waitUntil { presentations > 0 }
         #expect(presentations == 1)
-        #expect(feedback.rotation == 360)
+        #expect(feedback.progress == 1)
         #expect(framesWhenPresented.contains { $0 > 0 && $0 < 360 })
         #expect(host.bounds.size == NSSize(width: 120, height: 80))
     }
 
     @Test func cancelingAndRequestingAgainCannotPresentTheOldRequestFromItsAnimationCompletion() throws {
-        let feedback = ToolbarUpdateFeedback(), frames = RotationFrames()
+        let feedback = ToolbarActionFeedback(), frames = RotationFrames()
         let (window, _) = makeHost(feedback: feedback, frames: frames)
         defer { feedback.cancel(); window.close() }
         try waitUntil { frames.values.contains(0) }
@@ -40,21 +40,45 @@ import Testing
         try waitUntil { newPresentations > 0 }
         #expect(oldPresentations == 0)
         #expect(newPresentations == 1)
-        #expect(feedback.rotation == 720)
+        #expect(feedback.progress == 2)
         #expect(frames.values.contains { $0 > 360 && $0 < 720 })
     }
 
-    @Test func reducedMotionPresentsSynchronouslyWithoutWaitingForAHostOrChangingRotation() {
-        let feedback = ToolbarUpdateFeedback()
+    @Test func reducedMotionPresentsSynchronouslyWithoutWaitingForAHostOrChangingProgress() {
+        let feedback = ToolbarActionFeedback()
         var presentations = 0
         feedback.start(reduceMotion: true) { presentations += 1 }
         #expect(presentations == 1)
-        #expect(feedback.rotation == 0)
+        #expect(feedback.progress == 0)
         feedback.cancel()
         #expect(presentations == 1)
     }
 
-    private func makeHost(feedback: ToolbarUpdateFeedback, frames: RotationFrames) -> (NSWindow, NSHostingView<FeedbackArtwork>) {
+    @Test func importArrowVisiblyMovesBeforePresentationOnEveryClick() throws {
+        _ = NSApplication.shared
+        let feedback = ToolbarActionFeedback()
+        let host = NSHostingView(rootView: ImportArtwork(feedback: feedback))
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 120, height: 80),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        window.title = "Import animation regression"; window.orderFrontRegardless()
+        defer { feedback.cancel(); window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        var presentations = 0
+        for click in 1...2 {
+            let before = try pixels(in: host)
+            var movedBeforePresentation = false
+            feedback.start(reduceMotion: false) { presentations += 1 }
+            try waitUntil {
+                if presentations < click, try self.pixels(in: host) != before { movedBeforePresentation = true }
+                return presentations == click
+            }
+            #expect(movedBeforePresentation)
+            #expect(feedback.progress == Double(click))
+        }
+    }
+
+    private func makeHost(feedback: ToolbarActionFeedback, frames: RotationFrames) -> (NSWindow, NSHostingView<FeedbackArtwork>) {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: FeedbackArtwork(feedback: feedback, frames: frames))
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 120, height: 80),
@@ -68,22 +92,37 @@ import Testing
         return (window, host)
     }
 
-    private func waitUntil(_ predicate: () -> Bool) throws {
+    private func waitUntil(_ predicate: () throws -> Bool) throws {
         let deadline = Date().addingTimeInterval(3)
-        while !predicate(), Date() < deadline {
+        while try !predicate(), Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
-        try #require(predicate(), "The mounted SwiftUI host did not deliver the expected animation event.")
+        try #require(try predicate(), "The mounted SwiftUI host did not deliver the expected animation event.")
+    }
+
+    private func pixels(in host: NSView) throws -> Data {
+        host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
+        let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        return Data(bytes: try #require(image.bitmapData), count: image.bytesPerRow * image.pixelsHigh)
+    }
+
+    private struct ImportArtwork: View {
+        @ObservedObject var feedback: ToolbarActionFeedback
+        var body: some View {
+            ToolbarImportArtwork(phase: feedback.progress).foregroundStyle(.black)
+                .frame(width: 120, height: 80).background(.white)
+        }
     }
 
     private struct FeedbackArtwork: View {
-        @ObservedObject var feedback: ToolbarUpdateFeedback
+        @ObservedObject var feedback: ToolbarActionFeedback
         let frames: RotationFrames
 
         var body: some View {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.system(size: 28))
-                .modifier(RotationProbe(angle: feedback.rotation, frames: frames))
+                .modifier(RotationProbe(angle: feedback.progress * 360, frames: frames))
                 .frame(width: 120, height: 80)
         }
     }
