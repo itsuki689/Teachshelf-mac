@@ -295,7 +295,7 @@ struct LibraryWorkspace: View {
             WorkspaceIconButton(title: "移入文件夹", symbol: "folder.badge.plus") { organize(store.selectedVisibleMaterialIDs) }
                 .disabled(store.currentCourseID == nil || store.selectedVisibleMaterialIDs.isEmpty)
             WorkspaceIconButton(title: "导出 ZIP", symbol: "square.and.arrow.up") { store.exportMaterials(store.selectedVisibleMaterialIDs) }
-                .disabled(store.selectedVisibleMaterialIDs.isEmpty)
+                .disabled(store.isBusy || store.selectedVisibleMaterialIDs.isEmpty)
             WorkspaceIconButton(title: "删除资料", symbol: "trash") { store.removeMaterials(store.selectedVisibleMaterialIDs) }
                 .disabled(store.selectedVisibleMaterialIDs.isEmpty)
         }

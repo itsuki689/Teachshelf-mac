@@ -283,60 +283,68 @@ extension LibraryRepository {
     }
 
     public func exportMaterials(ids: Set<UUID>, to destination: URL) throws {
-        try withLock {
-            let records = snapshot.materials.filter { ids.contains($0.id) }
-            guard !ids.isEmpty, records.count == ids.count else { throw LibraryError.missingRecord("所选资料") }
-            let destination = destination.standardizedFileURL
-            try ensureSafePath(destination, beneath: nil)
-            guard !isBeneath(destination, root: root), destination.pathExtension.lowercased() == "zip" else {
-                throw LibraryError.invalidInput("请将 ZIP 导出到资料库以外的文件夹。")
-            }
-            let stage = destination.deletingLastPathComponent().appendingPathComponent(".teachshelf-export-\(UUID().uuidString)")
-            try fileManager.createDirectory(at: stage, withIntermediateDirectories: false)
-            defer { try? fileManager.removeItem(at: stage) }
-            let payload = stage.appendingPathComponent("课程资料", isDirectory: true)
-            try fileManager.createDirectory(at: payload, withIntermediateDirectories: false)
-            var used: Set<String> = []
-            let multipleCourses = Set(records.map(\.courseID)).count > 1
-            var directories: [UUID: URL] = [:]
-            for record in records {
-                var directory = payload
-                if multipleCourses {
-                    let course = snapshot.courses.first { $0.id == record.courseID }
-                    directory.appendPathComponent(MaterialStorageLayout.component(course?.name ?? "未分类", byteLimit: 120) + " [\(record.courseID?.uuidString ?? "未分类")]")
-                }
-                for folder in MaterialOrdering.folderPath(record.folderID, in: snapshot.materialFolders) {
-                    directory.appendPathComponent(folder.name)
-                }
-                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-                directories[record.id] = directory
-            }
-            for record in MaterialOrdering.sorted(records, by: .custom) {
-                let source = try resolveURL(record)
-                guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw LibraryError.unsafePath(source.path) }
-                let directory = directories[record.id]!
-                let name = MaterialStorageLayout.component(record.originalName, byteLimit: 218)
-                let ext = URL(fileURLWithPath: name).pathExtension
-                let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
-                var candidate = directory.appendingPathComponent(name), number = 2
-                while fileManager.fileExists(atPath: candidate.path) || used.contains(candidate.path.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))) {
-                    candidate = directory.appendingPathComponent("\(stem) (\(number))" + (ext.isEmpty ? "" : ".\(ext)")); number += 1
-                }
-                used.insert(candidate.path.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")))
-                try fileManager.copyItem(at: source, to: candidate)
-            }
-            let archive = stage.appendingPathComponent("export.zip")
-            let process = Process(), errors = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            process.arguments = ["-c", "-k", "--norsrc", "--keepParent", payload.path, archive.path]
-            process.standardOutput = FileHandle.nullDevice; process.standardError = errors
-            try process.run()
-            let data = errors.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { throw LibraryError.invalidInput("压缩失败：" + (String(data: data, encoding: .utf8) ?? "无法生成 ZIP")) }
-            try ZipUTF8Names.mark(in: archive)
-            try atomicRename(archive, destination)
+        try exportMaterials(ids: ids, to: destination, copyFile: fileManager.copyItem(at:to:))
+    }
+
+    // Capture only metadata under the repository lock. Disk I/O and compression must
+    // not block UI reads of state or resolveURL while the background export runs.
+    func exportMaterials(ids: Set<UUID>, to destination: URL, copyFile: (URL, URL) throws -> Void) throws {
+        let snapshot = state
+        let records = snapshot.materials.filter { ids.contains($0.id) }
+        guard !ids.isEmpty, records.count == ids.count else { throw LibraryError.missingRecord("所选资料") }
+        let destination = destination.standardizedFileURL
+        try ensureSafePath(destination, beneath: nil)
+        guard !isBeneath(destination, root: root), destination.pathExtension.lowercased() == "zip" else {
+            throw LibraryError.invalidInput("请将 ZIP 导出到资料库以外的文件夹。")
         }
+        let stage = destination.deletingLastPathComponent().appendingPathComponent(".teachshelf-export-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: stage, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: stage) }
+        let payload = stage.appendingPathComponent("课程资料", isDirectory: true)
+        try fileManager.createDirectory(at: payload, withIntermediateDirectories: false)
+        var used: Set<String> = []
+        let multipleCourses = Set(records.map(\.courseID)).count > 1
+        var directories: [UUID: URL] = [:]
+        for record in records {
+            var directory = payload
+            if multipleCourses {
+                let course = snapshot.courses.first { $0.id == record.courseID }
+                directory.appendPathComponent(MaterialStorageLayout.component(course?.name ?? "未分类", byteLimit: 120) + " [\(record.courseID?.uuidString ?? "未分类")]")
+            }
+            for folder in MaterialOrdering.folderPath(record.folderID, in: snapshot.materialFolders) {
+                directory.appendPathComponent(folder.name)
+            }
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            directories[record.id] = directory
+        }
+        for record in MaterialOrdering.sorted(records, by: .custom) {
+            guard record.isMissing != true else { throw LibraryError.missingFile(record.storedPath) }
+            let source = try fileURL(for: record)
+            try ensureSafePath(source, beneath: record.isManaged ? root : nil)
+            guard fileManager.fileExists(atPath: source.path) else { throw LibraryError.missingFile(source.path) }
+            guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw LibraryError.unsafePath(source.path) }
+            let directory = directories[record.id]!
+            let name = MaterialStorageLayout.component(record.originalName, byteLimit: 218)
+            let ext = URL(fileURLWithPath: name).pathExtension
+            let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
+            var candidate = directory.appendingPathComponent(name), number = 2
+            while fileManager.fileExists(atPath: candidate.path) || used.contains(candidate.path.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))) {
+                candidate = directory.appendingPathComponent("\(stem) (\(number))" + (ext.isEmpty ? "" : ".\(ext)")); number += 1
+            }
+            used.insert(candidate.path.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")))
+            try copyFile(source, candidate)
+        }
+        let archive = stage.appendingPathComponent("export.zip")
+        let process = Process(), errors = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-c", "-k", "--norsrc", "--keepParent", payload.path, archive.path]
+        process.standardOutput = FileHandle.nullDevice; process.standardError = errors
+        try process.run()
+        let data = errors.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw LibraryError.invalidInput("压缩失败：" + (String(data: data, encoding: .utf8) ?? "无法生成 ZIP")) }
+        try ZipUTF8Names.mark(in: archive)
+        try atomicRename(archive, destination)
     }
 
     static func ensureMaterialFolder(_ id: UUID?, courseID: UUID?, in state: LibraryState) throws {

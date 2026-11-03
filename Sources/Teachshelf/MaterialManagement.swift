@@ -87,14 +87,7 @@ extension AppStore {
         return true
     }
     func exportMaterials(_ ids: Set<UUID>) {
-        guard !ids.isEmpty, beforeLeavingMaterial?() != false else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.zip]; panel.canCreateDirectories = true
-        panel.nameFieldStringValue = (currentCourseID.map(courseName) ?? "课程资料") + ".zip"
-        panel.message = "导出所选 \(ids.count) 份资料，保留课程文件夹分组"
-        guard panel.runModal() == .OK, let target = panel.url else { return }
-        let repo = repository
-        Task { await runOperation("正在生成 ZIP…") { try repo.exportMaterials(ids: ids, to: target); return "已导出 \(ids.count) 份资料到 \(target.lastPathComponent)" } }
+        materialExport.chooseDestination(for: ids, in: self)
     }
     func dissolveMaterialFolder(_ folder: MaterialFolder) {
         let alert = NSAlert(); alert.messageText = "解散「\(folder.name)」？"

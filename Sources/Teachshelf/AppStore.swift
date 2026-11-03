@@ -62,6 +62,7 @@ private struct PlanUndo {
     @Published var showingImport = false
     @Published var importURLs: [URL] = []
     private var importPanel: NSOpenPanel?
+    let materialExport = MaterialExportController()
     @Published var courseToEdit: Course?
     @Published var showingCourseEditor = false
     @Published var showingTeachingWebsite = false
@@ -461,6 +462,7 @@ private struct PlanUndo {
         let previousImportPanel = importPanel
         importPanel = nil
         previousImportPanel?.cancel(nil)
+        materialExport.cancel()
         isBusy = true; status = migrate ? "正在迁移资料库…" : "正在打开资料库…"
         defer { isBusy = false }
         await flushAppearance()

@@ -246,6 +246,26 @@ struct MaterialOrganizationTests {
         }
     }
 
+    @Test func exportingFilesDoesNotHoldTheRepositoryLockWhileCopying() throws {
+        try fixture { root, repo, _, records in
+            let target = root.appendingPathComponent("可响应.zip")
+            let before = repo.state
+            try repo.exportMaterials(ids: [records[0].id], to: target) { source, destination in
+                let readFinished = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async {
+                    #expect(repo.state == before)
+                    #expect((try? repo.resolveURL(records[0])) == source)
+                    readFinished.signal()
+                }
+                // A UI read must finish even while a slow copy has not returned.
+                #expect(readFinished.wait(timeout: .now() + 1) == .success)
+                try fm.copyItem(at: source, to: destination)
+            }
+            #expect(fm.fileExists(atPath: target.path))
+            #expect(repo.state == before)
+        }
+    }
+
     @Test func deletingReferencedRecordsLeavesOriginalsAndUnlinksPlans() throws {
         try fixture { root, repo, course, _ in
             let source = root.appendingPathComponent("外部文件.txt"); try "保留".write(to: source, atomically: true, encoding: .utf8)
