@@ -32,7 +32,6 @@ struct WorkspaceToolbarActions: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var settingsRotation: Double = 0
     @StateObject private var updateFeedback = ToolbarActionFeedback()
-    @StateObject private var importFeedback = ToolbarActionFeedback()
     @ViewState private var createRotation: Double = 0
     @ViewState private var showingCreateMenu = false
 
@@ -65,20 +64,26 @@ struct WorkspaceToolbarActions: View {
         .onChange(of: actions) { _, value in
             if !value.contains(.create) { showingCreateMenu = false }
             if !value.contains(.update) { updateFeedback.cancel() }
-            if !value.contains(.importMaterials) { importFeedback.cancel() }
         }
-        .onChange(of: store.workspaceLocation) { _, _ in updateFeedback.cancel(); importFeedback.cancel() }
+        .onChange(of: store.workspaceLocation) { _, _ in updateFeedback.cancel() }
         .onChange(of: showingCreateMenu) { _, expanded in
             withAnimation(reduceMotion ? nil : .easeOut(duration: expanded ? 0.72 : 0.18)) {
                 // Three full turns plus 45 degrees; closing completes the final quarter-turn.
                 createRotation += expanded ? 1_125 : 315
             }
         }
-        .onDisappear { showingCreateMenu = false; updateFeedback.cancel(); importFeedback.cancel() }
+        .onDisappear { showingCreateMenu = false; updateFeedback.cancel() }
     }
 
     @ViewBuilder private func actionButton(_ action: ToolbarAction) -> some View {
-        if action == .create {
+        if action == .importMaterials {
+            ToolbarImportButton(reduceMotion: reduceMotion) {
+                guard !store.isBusy else { return }
+                updateFeedback.cancel()
+                store.chooseImport()
+            }
+            .frame(width: diameter, height: diameter)
+        } else if action == .create {
             Button(action: toggleCreateMenu) {
                 ToolbarPlusArtwork()
                     .stroke(style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
@@ -125,8 +130,6 @@ struct WorkspaceToolbarActions: View {
             Image(systemName: action.symbol)
                 .rotationEffect(.degrees(settingsRotation))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.42), value: settingsRotation)
-        case .importMaterials:
-            ToolbarImportArtwork(phase: reduceMotion ? 0 : importFeedback.progress)
         default:
             Image(systemName: action.symbol)
         }
@@ -145,7 +148,6 @@ struct WorkspaceToolbarActions: View {
     private func activate(_ action: ToolbarAction) {
         guard !store.isBusy else { return }
         if action != .update { updateFeedback.cancel() }
-        if action != .importMaterials { importFeedback.cancel() }
         switch action {
         case .update:
             guard !store.showingTeachingWebsite else { return }
@@ -160,13 +162,7 @@ struct WorkspaceToolbarActions: View {
                 else { store.navigate(to: .all) }
             } else { store.navigate(to: .settings) }
             if store.workspaceLocation != previous, !reduceMotion { settingsRotation += 360 }
-        case .importMaterials:
-            let repository = store.repository
-            let location = store.workspaceLocation
-            importFeedback.start(reduceMotion: reduceMotion, timing: .immediate) {
-                guard store.repository === repository, store.workspaceLocation == location else { return }
-                store.chooseImport()
-            }
+        case .importMaterials: break // The native button starts its own compositor animation.
         case .schedule:
             store.navigate(to: .schedule)
             if store.navigation == .schedule { store.scheduleSelection.planFilter = .all }
@@ -182,7 +178,6 @@ struct WorkspaceToolbarActions: View {
     private func toggleCreateMenu() {
         guard !store.isBusy else { return }
         updateFeedback.cancel()
-        importFeedback.cancel()
         showingCreateMenu.toggle()
     }
 
