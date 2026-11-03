@@ -37,6 +37,7 @@ struct NJUImportSheet: View {
             }
         }
         .interactiveDismissDisabled(isImporting)
+        .secondaryPanelDismissDisabled(isImporting)
         .onDisappear { importer.close() }
     }
 

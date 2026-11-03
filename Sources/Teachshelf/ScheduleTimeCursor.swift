@@ -2,13 +2,12 @@ import SwiftUI
 import AppKit
 import TeachshelfCore
 
-/// The sample is anchored to app launch, so switching views does not reset it.
+/// Automatic readings follow wall-clock minutes, independent of the launch second.
 enum ScheduleCursorTime {
     static let interval: TimeInterval = 60
     static func sample(at date: Date, launchedAt: Date, refresh: ScheduleCursorRefresh) -> Date {
         guard refresh == .everyMinute else { return launchedAt }
-        guard date >= launchedAt else { return date }
-        return launchedAt.addingTimeInterval(floor(date.timeIntervalSince(launchedAt) / interval) * interval)
+        return Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / interval) * interval)
     }
     static func minute(of date: Date) -> Double {
         let parts = TimetableCalendar.calendar.dateComponents([.hour, .minute, .second], from: date)
@@ -27,7 +26,7 @@ struct ScheduleTimeReading<Content: View>: View {
     var body: some View {
         if refresh == .onLaunch { content(launchedAt) }
         else {
-            TimelineView(.periodic(from: launchedAt, by: ScheduleCursorTime.interval)) { context in
+            TimelineView(.everyMinute) { context in
                 content(ScheduleCursorTime.sample(at: context.date, launchedAt: launchedAt, refresh: refresh))
             }
         }

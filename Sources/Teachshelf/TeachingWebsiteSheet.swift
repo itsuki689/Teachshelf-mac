@@ -97,6 +97,7 @@ struct TeachingWebsiteSheet: View {
             Button("完成") { controller.suspend(); dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
         }
             .interactiveDismissDisabled(working)
+            .secondaryPanelDismissDisabled(working)
             .onDisappear { controller.suspend() }
             .onAppear {
                 if controller.hasReview {

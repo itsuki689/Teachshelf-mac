@@ -10,7 +10,6 @@ struct ScheduleCursorSettingsControl: View {
     @ViewState private var draft = ScheduleCursorSettings.default
     @ViewState private var hexInput = ScheduleCursorSettings.default.colorHex
     @ViewState private var editingRoot: URL?
-    @ViewState private var pendingSave: Task<Void, Never>?
 
     var body: some View {
         SecondaryPanel(title: "当前时间游标", subtitle: "自定义计划中的时间标记", symbol: "clock",
@@ -24,24 +23,25 @@ struct ScheduleCursorSettingsControl: View {
                 Section("更新时间") { refreshControls.disabled(draft.style == .hidden) }
             }.formStyle(.grouped).disabled(store.isBusy)
         } actions: {
-            Text("更改自动保存").font(.caption).foregroundStyle(.secondary)
+            Text("保存后生效；取消会放弃更改。").font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button("完成", action: finish)
+            Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("保存", action: finish)
                 .appPrimaryButton().keyboardShortcut(.defaultAction)
-                .disabled(store.isBusy).accessibilityIdentifier("schedule.cursor.done")
+                .disabled(store.isBusy || RGBColor(hex: hexInput) == nil || !draft.isValid)
+                .accessibilityIdentifier("schedule.cursor.done")
         }
         .accessibilityIdentifier("schedule.cursor.panel")
         .dismissColorPanelAutomatically()
+        .secondaryPanelDismissDisabled(store.isBusy)
         .onAppear(perform: synchronize)
         .onChange(of: store.repository.root) { _, _ in synchronize() }
         .onChange(of: store.state.scheduleCursor) { _, _ in synchronize() }
-        .onDisappear { applyHex(); save() }
-        .onExitCommand(perform: finish)
     }
 
     private var styleControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("样式", selection: Binding(get: { draft.style }, set: { applyHex(); draft.style = $0; save() })) {
+            Picker("样式", selection: Binding(get: { draft.style }, set: { applyHex(); draft.style = $0 })) {
                 ForEach(ScheduleCursorStyle.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("schedule.cursor.style")
             // Keep every row in place so the panel and its controls do not move
@@ -64,11 +64,14 @@ struct ScheduleCursorSettingsControl: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 ColorPicker("颜色", selection: Binding(get: { Color(hex: draft.colorHex) }, set: {
-                    draft.colorHex = $0.hexString; hexInput = draft.colorHex; scheduleSave()
+                    draft.colorHex = $0.hexString; hexInput = draft.colorHex
                 }), supportsOpacity: false).accessibilityIdentifier("schedule.cursor.color")
                 TextField("#D95763", text: $hexInput).font(.system(.callout, design: .monospaced))
                     .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 100)
-                    .onSubmit { applyHex(); save() }
+                    .onChange(of: hexInput) { _, value in
+                        if let color = RGBColor(hex: value) { draft.colorHex = color.hex }
+                    }
+                    .onSubmit { applyHex() }
                     .accessibilityLabel("游标颜色 HEX").accessibilityIdentifier("schedule.cursor.hex")
             }
             Text("请输入六位 HEX 颜色。").font(.caption).foregroundStyle(.red)
@@ -81,7 +84,7 @@ struct ScheduleCursorSettingsControl: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button("选择头像…", action: chooseAvatar).accessibilityIdentifier("schedule.cursor.avatar")
-                Button("移除头像") { draft.avatarPNG = nil; save() }
+                Button("移除头像") { draft.avatarPNG = nil }
                     .disabled(draft.avatarPNG == nil)
                     .accessibilityIdentifier("schedule.cursor.remove-avatar")
             }
@@ -92,45 +95,34 @@ struct ScheduleCursorSettingsControl: View {
 
     private var refreshControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ChoiceMenu("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() }),
+            ChoiceMenu("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0 }),
                        options: ScheduleCursorRefresh.allCases.map { ChoiceOption(value: $0, title: $0.title) })
                 .accessibilityIdentifier("schedule.cursor.refresh")
-            Text(draft.refresh == .everyMinute ? "启动时读取当前时间，此后每分钟更新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
+            Text(draft.refresh == .everyMinute ? "启动时读取当前时间，此后每到整分钟刷新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func finish() {
-        guard !store.isBusy else { return }
-        applyHex(); save(); dismiss()
+        guard !store.isBusy, editingRoot == store.repository.root, RGBColor(hex: hexInput) != nil else { return }
+        applyHex()
+        guard draft.isValid else { return }
+        do {
+            if draft != store.state.scheduleCursor {
+                try store.repository.saveScheduleCursor(draft)
+                store.reload()
+            }
+            dismiss()
+        } catch { store.report(error) }
     }
 
     private func synchronize() {
-        pendingSave?.cancel(); pendingSave = nil
         editingRoot = store.repository.root
         draft = store.state.scheduleCursor; hexInput = draft.colorHex
     }
     private func applyHex() {
         if let color = RGBColor(hex: hexInput) { draft.colorHex = color.hex; hexInput = color.hex }
-    }
-    private func scheduleSave() {
-        pendingSave?.cancel()
-        let root = editingRoot
-        pendingSave = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
-            guard root == store.repository.root else { return }
-            save()
-        }
-    }
-    private func save() {
-        pendingSave?.cancel(); pendingSave = nil
-        guard editingRoot == store.repository.root, draft.isValid else { return }
-        guard !store.isBusy else { scheduleSave(); return }
-        let value = draft
-        guard value != store.state.scheduleCursor else { return }
-        store.perform { try store.repository.saveScheduleCursor(value) }
-        draft = store.state.scheduleCursor; hexInput = draft.colorHex
     }
     private func chooseAvatar() {
         let root = store.repository.root
@@ -138,7 +130,7 @@ struct ScheduleCursorSettingsControl: View {
         panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
         panel.message = "选择时间游标头像，图片会缩小后保存在当前资料库中。"
         guard panel.runModal() == .OK, let url = panel.url, root == store.repository.root else { return }
-        do { draft.avatarPNG = try ScheduleCursorAvatar.thumbnail(at: url); save() }
+        do { draft.avatarPNG = try ScheduleCursorAvatar.thumbnail(at: url) }
         catch { store.report(error) }
     }
 }

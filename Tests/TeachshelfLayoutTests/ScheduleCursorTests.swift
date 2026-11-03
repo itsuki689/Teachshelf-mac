@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import TeachshelfCore
 @testable import Teachshelf
@@ -8,13 +9,18 @@ import TeachshelfCore
 struct ScheduleCursorTests {
     @Test func automaticSamplesAdvanceEveryMinuteAndCatchUpAfterSleep() {
         let launch = Date(timeIntervalSince1970: 1_800_000_123)
-        for (elapsed, expected): (Double, Double) in [(0, 0), (59, 0), (60, 60), (119, 60), (120, 120), (599, 540), (600, 600), (7_299, 7_260)] {
+        // Launch at xx:xx:03; the next reading must arrive 57 seconds later.
+        for (elapsed, expected): (Double, Double) in [(0, -3), (56, -3), (57, 57), (59, 57), (60, 57), (117, 117), (600, 597), (7_299, 7_257)] {
             let now = launch.addingTimeInterval(elapsed)
             #expect(ScheduleCursorTime.sample(at: now, launchedAt: launch, refresh: .everyMinute) == launch.addingTimeInterval(expected))
             #expect(ScheduleCursorTime.sample(at: now, launchedAt: launch, refresh: .onLaunch) == launch)
         }
         let adjustedClock = launch.addingTimeInterval(-300)
-        #expect(ScheduleCursorTime.sample(at: adjustedClock, launchedAt: launch, refresh: .everyMinute) == adjustedClock)
+        #expect(ScheduleCursorTime.sample(at: adjustedClock, launchedAt: launch, refresh: .everyMinute) == adjustedClock.addingTimeInterval(-3))
+        let entries = Array(EveryMinuteTimelineSchedule().entries(from: launch, mode: .normal).prefix(3))
+        let nextMinute = launch.addingTimeInterval(57)
+        #expect(entries.contains(nextMinute))
+        #expect(entries.contains(nextMinute.addingTimeInterval(60)))
     }
 
     @Test func currentColumnAndTimeFollowBeijingDateAcrossMidnight() throws {

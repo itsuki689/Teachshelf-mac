@@ -78,15 +78,22 @@ extension View {
     func secondaryPanelSize(width: CGFloat, height: CGFloat) -> some View {
         modifier(SecondaryPanelSize(preferred: CGSize(width: width, height: height)))
     }
+
+    func secondaryPanelDismissDisabled(_ disabled: Bool) -> some View {
+        environment(\.secondaryPanelDismissEnabled, !disabled)
+    }
 }
 
 private struct SecondaryPanelSize: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.secondaryPanelDismissEnabled) private var canDismiss
     let preferred: CGSize
     @ViewState private var available: CGSize?
     func body(content: Content) -> some View {
         let size = available.map { SecondaryPanelSizing.fitted(preferred, inside: $0) } ?? preferred
         content.frame(width: size.width, height: size.height)
             .background(SecondaryPanelBoundsReader { available = $0 })
+            .background(SecondaryPanelOutsideDismissal(isEnabled: canDismiss) { dismiss() })
     }
 }
 
