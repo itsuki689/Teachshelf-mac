@@ -61,7 +61,7 @@ private struct PlanUndo {
     var fileSyncGeneration = 0
     @Published var showingImport = false
     @Published var importURLs: [URL] = []
-    private var importPanel: NSOpenPanel?
+    let materialImport = MaterialImportController()
     let materialExport = MaterialExportController()
     @Published var courseToEdit: Course?
     @Published var showingCourseEditor = false
@@ -95,7 +95,7 @@ private struct PlanUndo {
     private func canPresentToolbarTeachingUpdate(in expected: LibraryRepository) -> Bool {
         guard repository === expected, !isBusy,
               !showingCourseEditor, !showingImport, !showingTeachingWebsite,
-              toolbarPlanDraft == nil, importPanel == nil else { return false }
+              toolbarPlanDraft == nil, !materialImport.isPresenting else { return false }
         let parent = NSApp.keyWindow ?? NSApp.mainWindow
         return parent?.attachedSheet == nil && parent?.sheetParent == nil
     }
@@ -391,30 +391,7 @@ private struct PlanUndo {
         catch { report(error) }
     }
     @discardableResult func chooseImport() -> Bool {
-        guard !isBusy, importPanel == nil, !showingImport else { return false }
-        let parent = NSApp.keyWindow ?? NSApp.mainWindow
-        guard parent?.attachedSheet == nil, parent?.sheetParent == nil,
-              beforeLeavingMaterial?() != false else { return false }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true; panel.canChooseDirectories = true; panel.allowsMultipleSelection = true
-        panel.message = "选择资料文件或文件夹"
-        importPanel = panel
-        let sourceRepository = repository
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard let self, self.importPanel === panel else { return }
-            guard response == .OK else { self.importPanel = nil; return }
-            let urls = panel.urls
-            Task { @MainActor [weak self] in
-                await Task.yield()
-                guard let self, self.importPanel === panel else { return }
-                self.importPanel = nil
-                guard self.repository === sourceRepository, !self.isBusy, !self.showingImport else { return }
-                self.importURLs = urls; self.showingImport = true
-            }
-        }
-        if let parent { panel.beginSheetModal(for: parent, completionHandler: completion) }
-        else { panel.begin(completionHandler: completion) }
-        return true
+        materialImport.chooseFiles(in: self)
     }
     func importMaterials(urls: [URL], courseID: UUID?, category: String, copy: Bool) async {
         let repo = repository
@@ -459,9 +436,7 @@ private struct PlanUndo {
     func changeLibrary(to target: URL, migrate: Bool) async {
         guard !isBusy else { return }
         assistant.reset()
-        let previousImportPanel = importPanel
-        importPanel = nil
-        previousImportPanel?.cancel(nil)
+        materialImport.cancel()
         materialExport.cancel()
         isBusy = true; status = migrate ? "正在迁移资料库…" : "正在打开资料库…"
         defer { isBusy = false }

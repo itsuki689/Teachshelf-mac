@@ -8,7 +8,11 @@ import AppKit
     var body: some Scene {
         WindowGroup("Teachshelf") {
             ContentView().appTheme().appAppearance().environmentObject(store)
-                .onAppear { delegate.store = store; NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    delegate.store = store
+                    store.materialImport.prepare()
+                    NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+                }
         }
         .defaultSize(width: 1260, height: 800)
         .windowResizability(.contentMinSize)

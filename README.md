@@ -2,7 +2,7 @@
 
 原生 macOS 课程资料与计划管理器。课程文件留在本机，可通过 Finder 管理，也可用内置 AI 助手或外部 MCP 客户端操作计划和资料信息。
 
-当前应用版本 **1.18.4（92）**，资料库格式 **9**，备份包格式 **1**。主线使用 **SwiftUI、AppKit、WebKit 和 Swift Package Manager**，不依赖第三方 Swift 包。`example/` 是独立的 Windows WPF 参考项目，不参与 macOS 构建，也不与当前应用直接共享资料库格式。
+当前应用版本 **1.18.5（93）**，资料库格式 **9**，备份包格式 **1**。主线使用 **SwiftUI、AppKit、WebKit 和 Swift Package Manager**，不依赖第三方 Swift 包。`example/` 是独立的 Windows WPF 参考项目，不参与 macOS 构建，也不与当前应用直接共享资料库格式。
 
 ## 主要功能
 
