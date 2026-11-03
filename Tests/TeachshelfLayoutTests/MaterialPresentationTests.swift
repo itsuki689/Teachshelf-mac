@@ -67,7 +67,7 @@ import TeachshelfCore
         #expect(try Data(contentsOf: root.appendingPathComponent("library.json")) == before)
     }
 
-    @Test func popupAnimatesOnceAndImmediateDismissalLeavesNoChildWindow() throws {
+    @Test func popupAnimatesOnceAndImmediateDismissalLeavesNoChildWindow() async throws {
         _ = NSApplication.shared
         let parent = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
@@ -78,9 +78,17 @@ import TeachshelfCore
         coordinator.show(from: anchor, title: "类别", size: CGSize(width: 200, height: 100), surface: .controlBackgroundColor, content: Text("选项"), reduceMotion: false)
         let panel = try #require(parent.childWindows?.first)
         let layer = try #require(panel.contentView?.layer)
-        let animation = try #require(layer.animation(forKey: ChoicePopupReveal.animationKey) as? CAAnimationGroup)
-        #expect(animation.duration == 0.18)
-        #expect(animation.animations?.count == 2)
+        let mask = try #require(layer.mask)
+        let animation = try #require(mask.animation(forKey: ChoicePopupReveal.animationKey) as? CAKeyframeAnimation)
+        #expect(animation.duration == 0.34)
+        let paths = try #require(animation.values as? [CGPath])
+        #expect(paths.count == 4)
+        #expect(paths.first?.boundingBoxOfPath.height == 10)
+        #expect(paths.last?.boundingBoxOfPath == layer.bounds)
+        // A downward reveal keeps the top edge stationary in either layer coordinate system.
+        let topEdges = paths.map { layer.isGeometryFlipped ? $0.boundingBoxOfPath.minY : $0.boundingBoxOfPath.maxY }
+        #expect(Set(topEdges).count == 1)
+        #expect(paths[1].boundingBoxOfPath.height > paths[2].boundingBoxOfPath.height)
         let frame = panel.frame
         coordinator.show(from: anchor, title: "类别", size: CGSize(width: 200, height: 100), surface: .controlBackgroundColor, content: Text("更新选项"), reduceMotion: false)
         #expect(parent.childWindows?.count == 1)
@@ -89,9 +97,18 @@ import TeachshelfCore
         #expect(parent.childWindows?.isEmpty != false)
         #expect(!panel.isVisible)
         #expect(layer.animationKeys()?.isEmpty != false)
+        #expect(mask.animationKeys()?.isEmpty != false)
+        #expect(layer.mask == nil)
         coordinator.show(from: anchor, title: "类别", size: CGSize(width: 200, height: 100), surface: .controlBackgroundColor, content: Text("减少动态效果"), reduceMotion: true)
         let reducedPanel = try #require(parent.childWindows?.first)
         #expect(reducedPanel.contentView?.layer?.animationKeys()?.isEmpty != false)
+        #expect(reducedPanel.contentView?.layer?.mask == nil)
+        coordinator.close()
+        coordinator.show(from: anchor, title: "类别", size: CGSize(width: 200, height: 100), surface: .controlBackgroundColor, content: Text("完成展开"), reduceMotion: false)
+        let completedPanel = try #require(parent.childWindows?.first)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(completedPanel.contentView?.layer?.mask == nil)
+        #expect(completedPanel.contentView?.layer?.animationKeys()?.isEmpty != false)
         coordinator.close()
     }
 }

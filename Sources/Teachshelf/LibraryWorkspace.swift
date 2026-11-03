@@ -130,18 +130,19 @@ struct LibraryWorkspace: View {
                             countLabel: "\(store.materialBrowserSelectableIDs.count) 份", titleAction: courseEditAction) {
             EmptyView()
         } controls: {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 folderNavigation
-                Button(store.materialEditing ? "完成" : "编辑") {
-                    guard store.beforeLeavingMaterial?() != false else { return }
-                    store.materialEditing.toggle()
-                }.buttonStyle(.borderless).foregroundStyle(theme.ink)
-                    .accessibilityLabel(store.materialEditing ? "完成资料编辑" : "编辑资料")
                 Spacer(minLength: 4)
                 ZStack(alignment: .trailing) {
                     filters.opacity(store.materialEditing ? 0 : 1).allowsHitTesting(!store.materialEditing).accessibilityHidden(store.materialEditing)
                     editingBar.opacity(store.materialEditing ? 1 : 0).allowsHitTesting(store.materialEditing).accessibilityHidden(!store.materialEditing)
                 }.fixedSize(horizontal: true, vertical: false)
+                WorkspaceIconButton(title: store.materialEditing ? "完成资料编辑" : "编辑资料",
+                                    symbol: store.materialEditing ? "checkmark" : "pencil",
+                                    selected: store.materialEditing) {
+                    guard store.beforeLeavingMaterial?() != false else { return }
+                    store.materialEditing.toggle()
+                }
             }.frame(height: 32)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.materialEditing)
         }
@@ -178,7 +179,7 @@ struct LibraryWorkspace: View {
                 }
             } label: {
                 ToolbarImportArtwork(phase: importFeedback.progress).frame(width: 34, height: 32)
-            }.buttonStyle(WorkspaceControlStyle(primary: true))
+            }.buttonStyle(WorkspaceControlStyle())
                 .accessibilityLabel("导入资料").help("导入文件或文件夹 · ⌘O").disabled(store.isBusy)
             Divider().frame(height: 20)
             HStack(spacing: 4) {

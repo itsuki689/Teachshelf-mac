@@ -74,12 +74,12 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             self.hosting = hosting
             place(panel, from: anchor, size: size)
             parent.addChildWindow(panel, ordered: .above)
-            panel.makeKeyAndOrderFront(nil)
             hosting.layoutSubtreeIfNeeded()
             if !reduceMotion, let layer = hosting.layer {
                 let trigger = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
                 ChoicePopupReveal.animate(layer, openingBelow: panel.frame.midY < trigger.midY)
             }
+            panel.makeKeyAndOrderFront(nil)
 
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 guard let self, let panel = self.panel else { return event }
@@ -122,6 +122,8 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             if let inactiveObserver { NotificationCenter.default.removeObserver(inactiveObserver) }
             inactiveObserver = nil
             if let panel {
+                hosting?.layer?.mask?.removeAllAnimations()
+                hosting?.layer?.mask = nil
                 hosting?.layer?.removeAllAnimations()
                 panel.parent?.removeChildWindow(panel)
                 panel.orderOut(nil)
@@ -136,25 +138,42 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
 
 enum ChoicePopupReveal {
     static let animationKey = "choiceMenuReveal"
+    static let duration: CFTimeInterval = 0.34
 
     static func animate(_ layer: CALayer, openingBelow: Bool) {
-        // Animate the rendered surface, keeping the final window bounds and hit targets stable.
-        let edgeY = openingBelow != layer.isGeometryFlipped ? layer.bounds.height : 0
-        let pivot = CGPoint(x: layer.bounds.midX, y: edgeY)
-        var transform = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
-        transform = CATransform3DScale(transform, 0.98, 0.92, 1)
-        transform = CATransform3DTranslate(transform, -pivot.x, -pivot.y, 0)
-        let unfold = CABasicAnimation(keyPath: "transform")
-        unfold.fromValue = NSValue(caTransform3D: transform)
-        unfold.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        // Reveal downward from a fixed top edge; text and click targets keep their size.
+        let bounds = layer.bounds
+        let fixedMaxY = openingBelow != layer.isGeometryFlipped
+        func path(height: CGFloat) -> CGPath {
+            let rect = CGRect(x: bounds.minX, y: fixedMaxY ? bounds.maxY - height : bounds.minY,
+                              width: bounds.width, height: height)
+            return CGPath(roundedRect: rect, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        }
+        let mask = CAShapeLayer()
+        mask.frame = bounds
+        mask.path = path(height: bounds.height)
+        mask.fillColor = NSColor.black.cgColor
+        let unfold = CAKeyframeAnimation(keyPath: "path")
+        // A short downward sweep, gentle recoil, then settle without leaving the window.
+        unfold.values = [path(height: min(10, bounds.height)), path(height: bounds.height),
+                         path(height: max(1, bounds.height - 4)), path(height: bounds.height)]
+        unfold.keyTimes = [0, 0.70, 0.85, 1]
+        unfold.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1),
+                                  CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut)]
+        unfold.duration = duration
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
+        fade.fromValue = 0.5
         fade.toValue = 1
-        let animation = CAAnimationGroup()
-        animation.animations = [unfold, fade]
-        animation.duration = 0.18
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.add(animation, forKey: animationKey)
+        fade.duration = 0.10
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak layer, weak mask] in
+            if let layer, let mask, layer.mask === mask { layer.mask = nil }
+        }
+        layer.mask = mask
+        mask.add(unfold, forKey: animationKey)
+        layer.add(fade, forKey: animationKey)
+        CATransaction.commit()
     }
 }
 
