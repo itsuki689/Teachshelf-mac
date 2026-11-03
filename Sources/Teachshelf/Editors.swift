@@ -142,7 +142,7 @@ struct MaterialInspector: View {
                 Button("创建关联计划") {
                     if confirmEdits() {
                         taskToCreate = StudyTask(title: "", kind: "自主规划", courseID: material.courseID,
-                                                materialIDs: [material.id], hasExecutionTime: false,
+                                                materialIDs: [material.id], isAllDay: false, hasExecutionTime: true,
                                                 completionRequired: false)
                     }
                 }.controlSize(.small)

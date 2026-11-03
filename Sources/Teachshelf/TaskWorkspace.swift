@@ -13,6 +13,7 @@ private enum TaskWorkspaceFilter: String, CaseIterable {
 struct TaskWorkspace: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.appTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState<String> private var search = ""
     @ViewState<TaskWorkspaceFilter> private var filter = TaskWorkspaceFilter.active
     @ViewState<UUID?> private var courseID: UUID?
@@ -106,8 +107,8 @@ struct TaskWorkspace: View {
         }
         .sheet(item: $editingTask) { TaskEditor(task: $0, compact: true, calendar: PlanCalendar.calendar) }
         .sheet(isPresented: $creating) {
-            TaskEditor(task: StudyTask(title: "", kind: "自主规划", courseID: courseID,
-                                      hasExecutionTime: false, completionRequired: filter == .pending),
+            TaskEditor(task: StudyTask(title: "", kind: "自主规划", courseID: courseID, isAllDay: false,
+                                      hasExecutionTime: true, completionRequired: filter == .pending),
                        isNew: true, compact: true, calendar: PlanCalendar.calendar)
         }
         .confirmationDialog("删除所选 \(selection.count) 项计划？", isPresented: $confirmingDeletion) {
@@ -219,11 +220,14 @@ struct TaskWorkspace: View {
     }
 
     private func taskDetail(_ task: StudyTask) -> some View {
-        ScrollView {
+        let colorHex = task.colorHex ?? store.state.courses.first { $0.id == task.courseID }?.colorHex ?? store.effectiveAccentHex
+        let detailTheme = AppTheme(hex: colorHex, dark: theme.isDark, increasedContrast: contrast == .increased)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Text(task.kind).font(.caption.weight(.medium))
-                        .padding(.horizontal, 9).padding(.vertical, 4).background(theme.selection, in: Capsule())
+                        .foregroundStyle(detailTheme.ink)
+                        .padding(.horizontal, 9).padding(.vertical, 4).background(detailTheme.selection, in: Capsule())
                     Spacer()
                     Button { editingTask = task } label: { Image(systemName: "pencil") }.help("编辑计划").disabled(task.isArchived)
                 }
@@ -272,7 +276,7 @@ struct TaskWorkspace: View {
                     ForEach(store.state.materials.filter { task.materialIDs.contains($0.id) }) { material in
                         Button { store.openMaterial(material) } label: {
                             HStack {
-                                Image(systemName: "doc.text").foregroundStyle(theme.ink)
+                                Image(systemName: "doc.text").foregroundStyle(detailTheme.ink)
                                 Text(material.title).lineLimit(2)
                                 Spacer()
                                 Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
@@ -286,6 +290,9 @@ struct TaskWorkspace: View {
                 Button(task.isArchived ? "恢复到计划" : "归档计划") { toggleArchive(task) }.buttonStyle(.borderless)
             }.padding(20)
         }
+        .background(detailTheme.accent.opacity(theme.isDark ? 0.16 : 0.08))
+        .tint(detailTheme.ink)
+        .environment(\.appTheme, detailTheme)
     }
 
     private func repeatDescription(_ rule: PlanRepeatRule) -> String {

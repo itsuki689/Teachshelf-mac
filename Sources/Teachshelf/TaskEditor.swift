@@ -55,6 +55,9 @@ struct TaskEditor: View {
         }
     }
     private var hasValidTitle: Bool { !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var inheritedColorHex: String {
+        draft.courseID.flatMap { id in store.state.courses.first { $0.id == id }?.colorHex } ?? store.effectiveAccentHex
+    }
     private var interactionHint: String {
         if focusDeadline { return "固定 DDL · 修改会同步主计划的截止时间" }
         let origin = draft.origin == .fixed ? "固定计划" : "活动计划"
@@ -98,7 +101,7 @@ struct TaskEditor: View {
                 }
                 contentSection
                 Section("计划颜色") {
-                    PlanColorControl(colorHex: $draft.colorHex, inheritedHex: draft.courseID.flatMap { id in store.state.courses.first { $0.id == id }?.colorHex } ?? store.effectiveAccentHex)
+                    PlanColorControl(colorHex: $draft.colorHex, inheritedHex: inheritedColorHex)
                 }
                 if focusDeadline { deadlineSection; executionSection }
                 else { executionSection; deadlineSection }
@@ -300,6 +303,7 @@ struct TaskEditor: View {
         draft.kind = draft.kind.trimmingCharacters(in: .whitespacesAndNewlines)
         if draft.kind.isEmpty { draft.kind = "其他" }
         draft.location = draft.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.colorHex = draft.colorHex ?? inheritedColorHex
         draft.deadline = hasDeadline ? deadline : nil
         draft.endsAt = draft.hasExecutionTime ? executionEnd : nil
         if !draft.completionRequired { draft.completedAt = nil }

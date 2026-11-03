@@ -150,7 +150,7 @@ private struct ScheduleContent: View {
             Button { selection.shift(1, in: store.state) } label: { Image(systemName: "chevron.right") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) >= (term?.weekCount ?? 1)).help(selection.mode == .month ? "下个月" : (selection.mode == .agenda ? "后一天" : "下一周"))
             Spacer(minLength: 0)
-            Button { createUnplanned() } label: { Label("新建计划", systemImage: "plus") }
+            Button { createPlan() } label: { Label("新建计划", systemImage: "plus") }
                 .buttonStyle(.bordered).controlSize(.regular).fixedSize()
                 .accessibilityIdentifier("schedule.create")
             Button(selection.mode == .week ? "本周" : "今天") { selection.today(in: store.state) }.disabled(undatedWeek)
@@ -223,9 +223,9 @@ private struct ScheduleContent: View {
         guard let source = store.state.tasks.first(where: { $0.id == occurrence.task.id }) else { return }
         panel = .task(source, false, occurrence)
     }
-    private func createUnplanned() {
-        panel = .task(StudyTask(title: "", courseID: selection.courseID, startsAt: selection.selectedDate,
-                                hasExecutionTime: false, completionRequired: false), true, nil)
+    private func createPlan() {
+        panel = .task(StudyTask(title: "", courseID: selection.courseID, startsAt: selection.selectedDate, isAllDay: false,
+                                hasExecutionTime: true, completionRequired: false), true, nil)
     }
     private func createEmptyPlan(_ begin: Date, _ end: Date) {
         panel = .task(StudyTask(title: "空", kind: "空", courseID: selection.courseID, startsAt: begin, isAllDay: false,

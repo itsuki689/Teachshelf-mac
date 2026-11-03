@@ -111,7 +111,8 @@ import TeachshelfCore
         store.navigate(to: .course(course.id)); store.startToolbarPlan()
         #expect(store.toolbarPlanDraft?.task.courseID == course.id)
         #expect(store.toolbarPlanDraft?.isNew == true)
-        #expect(store.toolbarPlanDraft?.task.hasExecutionTime == false)
+        #expect(store.toolbarPlanDraft?.task.hasExecutionTime == true)
+        #expect(store.toolbarPlanDraft?.task.isAllDay == false)
         store.toolbarPlanDraft = nil
         store.navigate(to: .tasks); store.startToolbarPlan()
         #expect(store.toolbarPlanDraft?.task.completionRequired == true)

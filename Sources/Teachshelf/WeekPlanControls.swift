@@ -4,6 +4,7 @@ import TeachshelfCore
 struct WeekPlanControls: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.appTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var selection: ScheduleSelection
     let adjusting: Bool
     let onOpen: (PlanDisplayEvent) -> Void
@@ -11,9 +12,11 @@ struct WeekPlanControls: View {
     var body: some View {
         if let event = ScheduleEventEditing.selected(in: store), ScheduleEventEditing.canSelect(event, fixedEditing: adjusting) {
             let editable = ScheduleEventEditing.canEdit(event, fixedEditing: adjusting)
+            let color = ScheduleEventColor.event(event, in: store.state, theme: theme)
+            let ink = AppTheme(hex: color.hexString, dark: theme.isDark, increasedContrast: contrast == .increased).ink
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("已选计划").font(.caption.weight(.semibold)).foregroundStyle(theme.ink)
+                    Text("已选计划").font(.caption.weight(.semibold)).foregroundStyle(ink)
                     Spacer()
                     Button { selection.selectedEventID = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.plain).accessibilityLabel("取消选中计划")
@@ -38,7 +41,9 @@ struct WeekPlanControls: View {
                 }
                 Button("编辑详情") { onOpen(event) }.buttonStyle(.borderless)
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.selection, in: RoundedRectangle(cornerRadius: 9))
+                .background(color.opacity(theme.isDark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(color.opacity(0.55), lineWidth: 1).allowsHitTesting(false) }
+                .tint(ink)
         }
     }
 

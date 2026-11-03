@@ -78,8 +78,8 @@ struct ScheduleMeetingSheet: View {
                 Spacer(minLength: 0)
                 if let courseID {
                     Button("新建关联计划") {
-                        panel = .task(StudyTask(title: "", kind: "作业", courseID: courseID, startsAt: context.date ?? context.selectedDate,
-                                               hasExecutionTime: false, completionRequired: true))
+                        panel = .task(StudyTask(title: "", kind: "作业", courseID: courseID, startsAt: context.date ?? context.selectedDate, isAllDay: false,
+                                               hasExecutionTime: true, completionRequired: true))
                     }.appPrimaryButton()
                 }
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -122,18 +122,22 @@ private struct MeetingPlanColorEditor: View {
         _colorHex = ViewState(initialValue: context.meeting.colorHex)
     }
 
+    private var inheritedColorHex: String {
+        store.state.courses.first { $0.id == context.meeting.courseID }?.colorHex ?? store.effectiveAccentHex
+    }
+
     var body: some View {
         SecondaryPanel(title: "计划颜色", subtitle: "应用于这个上课时段的所有周次及临时调整。其他上课时段保留自己的颜色。",
                        symbol: "paintpalette", width: 500, height: 320) {
             SecondaryPanelBody {
-            PlanColorControl(colorHex: $colorHex, inheritedHex: store.state.courses.first { $0.id == context.meeting.courseID }?.colorHex ?? store.effectiveAccentHex)
+            PlanColorControl(colorHex: $colorHex, inheritedHex: inheritedColorHex)
             }
         } actions: {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存颜色") {
                     if store.changeTimetable(termID: context.term.id, label: "更改计划颜色", action: {
-                        try $0.setTimetableMeetingColor(termID: context.term.id, meetingID: context.meeting.id, hex: colorHex)
+                        try $0.setTimetableMeetingColor(termID: context.term.id, meetingID: context.meeting.id, hex: colorHex ?? inheritedColorHex)
                     }) { dismiss() }
                 }.appPrimaryButton().disabled(colorHex.map { RGBColor(hex: $0) == nil } ?? false)
         }

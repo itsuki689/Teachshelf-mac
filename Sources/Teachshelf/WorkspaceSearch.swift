@@ -74,7 +74,7 @@ extension AppStore {
         let courseID = navigation == .schedule ? scheduleSelection.courseID : currentCourseID
         let date = navigation == .schedule ? scheduleSelection.selectedDate : Date()
         toolbarPlanDraft = ToolbarPlanDraft(task: StudyTask(title: "", kind: "自主规划", courseID: courseID,
-            startsAt: date, hasExecutionTime: false, completionRequired: navigation == .tasks), isNew: true)
+            startsAt: date, isAllDay: false, hasExecutionTime: true, completionRequired: navigation == .tasks), isNew: true)
     }
 
     @discardableResult func activateSearchResult(_ result: WorkspaceSearchResult) -> Bool {
