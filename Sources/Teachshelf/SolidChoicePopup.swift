@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 
 /// A child window keeps dropdown choices opaque and inside the presenting window.
 struct SolidChoicePopup<Content: View>: NSViewRepresentable {
@@ -8,6 +9,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
     let size: CGSize
     let surface: NSColor
     let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { AnchorView() }
@@ -15,7 +17,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         context.coordinator.onDismiss = { isPresented = false }
         if isPresented {
-            context.coordinator.show(from: view, title: title, size: size, surface: surface, content: content)
+            context.coordinator.show(from: view, title: title, size: size, surface: surface, content: content, reduceMotion: reduceMotion)
         } else {
             context.coordinator.close()
         }
@@ -41,7 +43,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
         private var windowObservers: [NSObjectProtocol] = []
         private weak var anchor: NSView?
 
-        func show(from anchor: NSView, title: String, size: CGSize, surface: NSColor, content: Content) {
+        func show(from anchor: NSView, title: String, size: CGSize, surface: NSColor, content: Content, reduceMotion: Bool) {
             guard let parent = anchor.window else { return }
             self.anchor = anchor
             if let panel, let hosting {
@@ -73,6 +75,11 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             place(panel, from: anchor, size: size)
             parent.addChildWindow(panel, ordered: .above)
             panel.makeKeyAndOrderFront(nil)
+            hosting.layoutSubtreeIfNeeded()
+            if !reduceMotion, let layer = hosting.layer {
+                let trigger = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+                ChoicePopupReveal.animate(layer, openingBelow: panel.frame.midY < trigger.midY)
+            }
 
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 guard let self, let panel = self.panel else { return event }
@@ -115,6 +122,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             if let inactiveObserver { NotificationCenter.default.removeObserver(inactiveObserver) }
             inactiveObserver = nil
             if let panel {
+                hosting?.layer?.removeAllAnimations()
                 panel.parent?.removeChildWindow(panel)
                 panel.orderOut(nil)
                 panel.contentView = nil
@@ -123,6 +131,30 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             panel = nil
             anchor = nil
         }
+    }
+}
+
+enum ChoicePopupReveal {
+    static let animationKey = "choiceMenuReveal"
+
+    static func animate(_ layer: CALayer, openingBelow: Bool) {
+        // Animate the rendered surface, keeping the final window bounds and hit targets stable.
+        let edgeY = openingBelow != layer.isGeometryFlipped ? layer.bounds.height : 0
+        let pivot = CGPoint(x: layer.bounds.midX, y: edgeY)
+        var transform = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
+        transform = CATransform3DScale(transform, 0.98, 0.92, 1)
+        transform = CATransform3DTranslate(transform, -pivot.x, -pivot.y, 0)
+        let unfold = CABasicAnimation(keyPath: "transform")
+        unfold.fromValue = NSValue(caTransform3D: transform)
+        unfold.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        let animation = CAAnimationGroup()
+        animation.animations = [unfold, fade]
+        animation.duration = 0.18
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(animation, forKey: animationKey)
     }
 }
 

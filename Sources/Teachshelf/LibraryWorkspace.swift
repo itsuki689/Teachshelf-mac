@@ -10,14 +10,14 @@ struct LibraryWorkspace: View {
     @AppStorage("libraryPresentation") private var presentation = "list"
     @StateObject private var importFeedback = ToolbarActionFeedback()
     @ViewState private var dropTarget = false
-    @ViewState private var showInspector = true
+    @ViewState private var showInspector = false
     @ViewState private var showingCoursePlans = false
     @ViewState private var folderRequest: MaterialFolderRequest?
     @ViewState private var folderToEdit: MaterialFolder?
     @ViewState private var reorderTargetID: UUID?
     private var rows: [MaterialBrowserRow] { store.materialBrowserRows }
     private var items: [MaterialRecord] { rows.compactMap(\.material) }
-    private var inspectorVisible: Bool { showInspector && !store.materialEditing && store.selectedMaterialIDs.count == 1 }
+    private var inspectorVisible: Bool { showInspector && !store.materialEditing }
     private var hasMaterialFilters: Bool { !store.search.isEmpty || store.categoryFilter != "全部类别" || store.formatFilter != "全部格式" }
 
     var body: some View {
@@ -52,8 +52,19 @@ struct LibraryWorkspace: View {
                     // Animate only the drawer, on a fixed canvas at the right edge.
                     // The material table keeps its viewport and scroll position.
                     ZStack(alignment: .trailing) {
-                        if inspectorVisible, let material = store.selectedMaterial {
-                            MaterialInspector(material: material).id(material.id)
+                        if inspectorVisible {
+                            Group {
+                                if store.selectedMaterialIDs.count == 1, let material = store.selectedMaterial {
+                                    MaterialInspector(material: material).id(material.id)
+                                } else {
+                                    VStack(spacing: 14) {
+                                        Image(systemName: "info.circle").font(.system(size: 28)).foregroundStyle(.secondary)
+                                        Text("资料信息").font(.headline)
+                                        Text(store.selectedMaterialIDs.isEmpty ? "选择一份资料，查看和编辑名称、类别、标签与备注。" : "已选择多份资料，请选择一份查看详细信息。")
+                                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                            }
                                 .frame(width: min(320, geometry.size.width * 0.44), height: geometry.size.height)
                                 .background(Color(nsColor: .windowBackgroundColor))
                                 .overlay(alignment: .leading) { Rectangle().fill(.quaternary).frame(width: 1) }
@@ -86,7 +97,11 @@ struct LibraryWorkspace: View {
         }
         .onDisappear { importFeedback.cancel() }
         .onChange(of: store.navigation) { _, _ in importFeedback.cancel() }
-        .onChange(of: store.selectedMaterialIDs) { _, ids in if !ids.isEmpty { showInspector = true } }
+        .onAppear { if store.selectedMaterialIDs.count == 1 { showInspector = true } }
+        .onChange(of: store.selectedMaterialIDs) { _, ids in
+            if ids.isEmpty { showInspector = false }
+            else if ids.count == 1 { showInspector = true }
+        }
         .sheet(isPresented: $showingCoursePlans) {
             PlanListSheet(courseID: store.currentCourseID, pendingOnly: true)
         }
@@ -166,14 +181,14 @@ struct LibraryWorkspace: View {
             }.buttonStyle(WorkspaceControlStyle(primary: true))
                 .accessibilityLabel("导入资料").help("导入文件或文件夹 · ⌘O").disabled(store.isBusy)
             Divider().frame(height: 20)
-            Picker("视图", selection: $presentation) {
-                Image(systemName: "list.bullet").tag("list")
-                Image(systemName: "square.grid.2x2").tag("covers")
-            }.labelsHidden().pickerStyle(.segmented).tint(theme.controlAccent).frame(width: 82).help("列表 / 封面")
-            WorkspaceIconButton(title: "资料信息", symbol: "sidebar.right") {
+            HStack(spacing: 4) {
+                WorkspaceIconButton(title: "列表视图", symbol: "list.bullet", selected: presentation == "list") { presentation = "list" }
+                WorkspaceIconButton(title: "封面视图", symbol: "square.grid.2x2", selected: presentation == "covers") { presentation = "covers" }
+            }
+            WorkspaceIconButton(title: inspectorVisible ? "隐藏资料信息" : "显示资料信息", symbol: "sidebar.right", selected: inspectorVisible) {
                 guard store.beforeLeavingMaterial?() != false else { return }
                 showInspector.toggle()
-            }.disabled(store.selectedMaterial == nil)
+            }
         }
     }
 
@@ -202,42 +217,14 @@ struct LibraryWorkspace: View {
                          onExport: { store.exportMaterials($0) }, onCopy: { store.copyMaterials($0) })
     }
 
-    private var coverGuides: [MaterialFolderGuide] {
-        MaterialFolderGuide.project(rows) { $0.colorHex ?? store.courseColor($0.courseID).hexString }
-    }
     private var coverGrid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(MaterialBrowserSection.sections(from: rows)) { section in
-                    Group {
-                        if let first = section.rows.first, first.folder != nil {
-                            folderCoverRow(first)
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155, maximum: 200), spacing: 24)], alignment: .leading, spacing: 26) {
-                                ForEach(section.rows) { row in coverCard(row.material!) }
-                            }.padding(.leading, MaterialBrowserLayout.borderInset(depth: section.rows.first?.depth ?? 0) - 6)
-                        }
-                    }.anchorPreference(key: MaterialCoverBounds.self, value: .bounds) { anchor in
-                        Dictionary(uniqueKeysWithValues: section.rows.map { ($0.id, anchor) })
-                    }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155, maximum: 200), spacing: 24)], alignment: .leading, spacing: 26) {
+                ForEach(store.materialCoverRows) { row in
+                    if let material = row.material { coverCard(material) }
+                    else { folderCoverCard(row) }
                 }
-            }
-            .overlayPreferenceValue(MaterialCoverBounds.self) { anchors in
-                GeometryReader { proxy in
-                    ForEach(coverGuides) { guide in
-                        if let first = anchors[rows[guide.firstChild].id], let last = anchors[rows[guide.lastChild].id] {
-                            let top = proxy[first].minY, bottom = proxy[last].maxY
-                            RoundedRectangle(cornerRadius: 3).fill(Color(hex: guide.colorHex))
-                                .frame(width: 6, height: max(0, bottom - top))
-                                .position(x: MaterialBrowserLayout.borderInset(depth: guide.depth + 1) - 15, y: (top + bottom) / 2)
-                                .transition(.scale(scale: 0.01, anchor: .top).combined(with: .opacity))
-                        }
-                    }
-                }.allowsHitTesting(false).accessibilityHidden(true)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: coverGuides)
-            }
-            .padding(24)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: rows.map(\.id))
+            }.padding(24)
         }.background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
             .focusable().focusEffectDisabled()
             .onKeyPress(.space) {
@@ -320,28 +307,23 @@ struct LibraryWorkspace: View {
         }.font(.callout.weight(.medium)).frame(maxWidth: store.materialFolderID == nil ? nil : 190, alignment: .leading)
     }
 
-    private func folderCoverRow(_ row: MaterialBrowserRow) -> some View {
+    private func folderCoverCard(_ row: MaterialBrowserRow) -> some View {
         let folder = row.folder!
-        return HStack(spacing: 12) {
-                Toggle("选择：\(folder.name)", isOn: Binding(get: { !row.materialIDs.isEmpty && row.materialIDs.isSubset(of: store.selectedMaterialIDs) }, set: { selected in
-                    var ids = store.selectedMaterialIDs
-                    if selected { ids.formUnion(row.materialIDs) } else { ids.subtract(row.materialIDs) }
-                    store.selectMaterials(ids)
-                })).toggleStyle(.checkbox).tint(store.materialFolderColor(folder.id) ?? store.courseColor(folder.courseID)).labelsHidden().disabled(row.materialIDs.isEmpty)
-                    .opacity(store.materialEditing ? 1 : 0).allowsHitTesting(store.materialEditing).accessibilityHidden(!store.materialEditing)
-            Image(systemName: row.isExpanded ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-            Image(systemName: "folder.fill").font(.system(size: 28)).foregroundStyle(folder.colorHex.map { Color(hex: $0) } ?? store.courseColor(folder.courseID))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(folder.name).font(.system(size: 13, weight: .medium))
-                Text("\(folder.isMissing == true ? "位置丢失" : "文件夹") · \(row.materialIDs.count) 份资料").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }.padding(.horizontal, 14).frame(height: 62)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { store.openMaterialFolder(folder.id) }
-            .onTapGesture { store.toggleMaterialFolder(folder.id) }
-            .accessibilityElement(children: .contain).accessibilityLabel("\(folder.name)，文件夹")
+        let selected = !row.materialIDs.isEmpty && row.materialIDs.isSubset(of: store.selectedMaterialIDs)
+        let color = store.materialFolderColor(folder.id) ?? store.courseColor(folder.courseID)
+        return Button {
+            if store.materialEditing {
+                var ids = store.selectedMaterialIDs
+                if selected { ids.subtract(row.materialIDs) } else { ids.formUnion(row.materialIDs) }
+                store.selectMaterials(ids)
+            } else { store.openMaterialFolder(folder.id) }
+        } label: {
+            MaterialFolderCoverCard(folder: folder, count: row.materialIDs.count, color: color,
+                                    selected: selected, editing: store.materialEditing)
+        }.buttonStyle(.plain)
+            .accessibilityLabel("\(folder.name)，文件夹，\(row.materialIDs.count) 份资料")
+            .accessibilityValue(selected ? "已选中" : "")
+            .help(store.materialEditing ? "选择文件夹中的资料" : "打开文件夹")
             .contextMenu {
                 Button("进入文件夹") { store.openMaterialFolder(folder.id) }
                 Button("在 Finder 中显示") { store.revealMaterialFolder(folder) }
@@ -349,7 +331,6 @@ struct LibraryWorkspace: View {
                 Button("解散文件夹…") { store.dissolveMaterialFolder(folder) }
             }
             .onDrop(of: [.teachshelfMaterial], isTargeted: nil) { store.acceptMaterialDrop($0, into: folder.id, grouping: true) }
-            .padding(.leading, MaterialBrowserLayout.borderInset(depth: row.depth) - 6)
     }
 
 }
@@ -382,12 +363,5 @@ enum FileDropLoader {
             }
             completion(urls)
         }
-    }
-}
-
-private struct MaterialCoverBounds: PreferenceKey {
-    static var defaultValue: [UUID: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }

@@ -26,6 +26,7 @@ struct WorkspaceIconButton: View {
     let title: String
     let symbol: String
     var primary = false
+    var selected = false
     let action: () -> Void
 
     var body: some View {
@@ -33,7 +34,8 @@ struct WorkspaceIconButton: View {
             Image(systemName: symbol).font(.system(size: 15))
                 .frame(width: 34, height: 32).contentShape(Rectangle())
         }
-        .buttonStyle(WorkspaceControlStyle(primary: primary))
+        .buttonStyle(WorkspaceControlStyle(primary: primary || selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(title).help(title)
     }
 }

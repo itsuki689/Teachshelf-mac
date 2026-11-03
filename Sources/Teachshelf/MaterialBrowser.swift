@@ -17,20 +17,6 @@ struct MaterialBrowserRow: Identifiable, Equatable {
     }
 }
 
-struct MaterialBrowserSection: Identifiable {
-    var rows: [MaterialBrowserRow]
-    var id: UUID { rows[0].id }
-    static func sections(from rows: [MaterialBrowserRow]) -> [Self] {
-        var result: [Self] = []
-        for row in rows {
-            if row.material != nil, let last = result.last, last.rows[0].material != nil, last.rows[0].depth == row.depth {
-                result[result.count - 1].rows.append(row)
-            } else { result.append(Self(rows: [row])) }
-        }
-        return result
-    }
-}
-
 @MainActor extension AppStore {
     func materialFolderColor(_ id: UUID) -> Color? {
         guard let folder = state.materialFolders.first(where: { $0.id == id }) else { return nil }
@@ -66,6 +52,8 @@ struct MaterialBrowserSection: Identifiable {
         return rows(in: materialFolderID, depth: 0)
     }
     var materialBrowserSelectableIDs: Set<UUID> { materialBrowserRows.reduce(into: []) { $0.formUnion($1.materialIDs) } }
+    // Grid navigation shows one folder at a time; list expansion must not leak into it.
+    var materialCoverRows: [MaterialBrowserRow] { materialBrowserRows.filter { $0.depth == 0 } }
     func toggleMaterialFolder(_ id: UUID) {
         guard beforeLeavingMaterial?() != false else { return }
         if !expandedMaterialFolderIDs.insert(id).inserted { expandedMaterialFolderIDs.remove(id) }
