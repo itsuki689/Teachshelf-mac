@@ -25,6 +25,20 @@ struct HomeworkWorkspace: View {
             }
     }
 
+    private var folderActions: [ActionMenuItem] {
+        var items = [
+            ActionMenuItem(title: "新建文件夹…", symbol: "folder.badge.plus") { newFolderName = ""; showingNewFolder = true },
+            ActionMenuItem(title: "复制文件夹路径", symbol: "doc.on.doc", separatorBefore: true) { copyFolderPath() }
+        ]
+        if courseID != nil {
+            items.append(ActionMenuItem(title: "使用已有文件夹…", symbol: "folder", separatorBefore: true) { chooseMount() })
+            if selectedCourse?.homeworkFolder != nil {
+                items.append(ActionMenuItem(title: "使用课程目录下的作业文件夹", symbol: "arrow.uturn.backward") { unmount() })
+            }
+        }
+        return items
+    }
+
     private var selectedCourse: Course? { store.state.courses.first { $0.id == courseID } }
     private var breadcrumbs: [String] { relativePath.split(separator: "/").map(String.init) }
 
@@ -41,18 +55,7 @@ struct HomeworkWorkspace: View {
                     Spacer()
                     Button { reload() } label: { Image(systemName: "arrow.clockwise") }.help("刷新文件夹")
                     Button { if let folderURL { store.openURL(folderURL) } } label: { Label("在 Finder 中打开", systemImage: "folder") }
-                    Menu {
-                        Button("新建文件夹…") { newFolderName = ""; showingNewFolder = true }
-                        Divider()
-                        Button("复制文件夹路径") { copyFolderPath() }
-                        if courseID != nil {
-                            Divider()
-                            Button("使用已有文件夹…") { chooseMount() }
-                            if selectedCourse?.homeworkFolder != nil {
-                                Button("使用课程目录下的作业文件夹") { unmount() }
-                            }
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).frame(width: 24)
+                    ActionMenu(title: "文件夹操作", symbol: "ellipsis.circle", items: folderActions)
                 }
             }
 

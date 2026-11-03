@@ -41,10 +41,15 @@ struct LibraryWorkspace: View {
                         if rows.isEmpty {
                             VStack(spacing: 0) {
                                 EmptyStateView(symbol: hasMaterialFilters ? "magnifyingglass" : "folder", title: hasMaterialFilters ? "没有匹配的资料" : (store.materialFolderID != nil ? "文件夹里还没有资料" : "这里还没有资料"), detail: hasMaterialFilters ? "尝试其他关键词，或清除类别与格式筛选。" : "导入资料，或将文件拖到这里；也可打开上方文件夹查看。")
-                                Button(hasMaterialFilters ? "清除筛选" : "导入资料") {
+                                Button {
                                     if hasMaterialFilters { store.search = ""; store.categoryFilter = "全部类别"; store.formatFilter = "全部格式" }
-                                    else { store.chooseImport() }
-                                }.appPrimaryButton().padding(.bottom, 100)
+                                    else { presentImport() }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if !hasMaterialFilters { ToolbarImportArtwork(phase: reduceMotion ? 0 : importFeedback.progress) }
+                                        Text(hasMaterialFilters ? "清除筛选" : "导入资料")
+                                    }
+                                }.buttonStyle(.bordered).padding(.bottom, 100)
                             }
                         } else if presentation == "covers" { coverGrid }
                         else { materialTable }
@@ -170,15 +175,8 @@ struct LibraryWorkspace: View {
             if store.currentCourseID != nil {
                 WorkspaceIconButton(title: "新建文件夹", symbol: "folder.badge.plus") { organize([]) }
             }
-            Button {
-                let location = store.workspaceLocation
-                let repository = store.repository
-                importFeedback.start(reduceMotion: reduceMotion) {
-                    guard store.repository === repository, store.workspaceLocation == location, !store.isBusy else { return }
-                    store.chooseImport()
-                }
-            } label: {
-                ToolbarImportArtwork(phase: importFeedback.progress).frame(width: 34, height: 32)
+            Button(action: presentImport) {
+                ToolbarImportArtwork(phase: reduceMotion ? 0 : importFeedback.progress).frame(width: 34, height: 32)
             }.buttonStyle(WorkspaceControlStyle())
                 .accessibilityLabel("导入资料").help("导入文件或文件夹 · ⌘O").disabled(store.isBusy)
             Divider().frame(height: 20)
@@ -190,6 +188,15 @@ struct LibraryWorkspace: View {
                 guard store.beforeLeavingMaterial?() != false else { return }
                 showInspector.toggle()
             }
+        }
+    }
+
+    private func presentImport() {
+        let location = store.workspaceLocation
+        let repository = store.repository
+        importFeedback.start(reduceMotion: reduceMotion, timing: .immediate) {
+            guard store.repository === repository, store.workspaceLocation == location, !store.isBusy else { return }
+            store.chooseImport()
         }
     }
 

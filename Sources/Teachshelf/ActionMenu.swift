@@ -24,7 +24,7 @@ struct ActionMenu: View {
         Button { presented.toggle() } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 15))
-                if !iconOnly { Text(title).font(.system(size: 13)) }
+                if !iconOnly { Text(title).font(.system(size: DropdownMenuMetrics.regularFontSize)) }
             }.padding(.horizontal, 10).frame(height: 32)
         }
         .buttonStyle(WorkspaceControlStyle())
@@ -32,7 +32,8 @@ struct ActionMenu: View {
         .onKeyPress(.downArrow) { presented = true; return .handled }
         .background {
             SolidChoicePopup(isPresented: $presented, title: title,
-                             size: CGSize(width: 240, height: min(330, CGFloat(items.count * 32 + items.filter(\.separatorBefore).count * 9 + 12))),
+                             size: CGSize(width: DropdownMenuMetrics.contentWidth(titles: items.map(\.title), fontSize: DropdownMenuMetrics.regularFontSize, leadingWidth: 16),
+                                          height: min(330, CGFloat(items.count * 32 + items.filter(\.separatorBefore).count * 9 + 12))),
                              surface: .controlBackgroundColor,
                              content: ActionMenuList(items: items) { presented = false }
                                 .environment(\.appTheme, theme).environment(\.colorScheme, colorScheme))
@@ -57,7 +58,7 @@ struct ActionMenuList: View {
                                 Image(systemName: item.checked ? "checkmark" : (item.symbol.isEmpty ? "circle" : item.symbol))
                                     .font(.system(size: 12)).frame(width: 16)
                                     .opacity(item.checked || !item.symbol.isEmpty ? 1 : 0)
-                                Text(item.title).font(.system(size: 13)).lineLimit(1)
+                                Text(item.title).font(.system(size: DropdownMenuMetrics.regularFontSize)).lineLimit(1)
                                 Spacer(minLength: 0)
                             }.foregroundStyle(item.destructive ? Color.red : .primary)
                                 .padding(.horizontal, 9).frame(height: 30)

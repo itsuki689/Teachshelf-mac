@@ -22,6 +22,18 @@ struct ChoiceOption<Value: Hashable>: Identifiable {
     var id: Value { value }
 }
 
+enum DropdownMenuMetrics {
+    static let regularFontSize: CGFloat = 13
+    static let compactFontSize: CGFloat = 12
+
+    static func contentWidth(titles: [String], fontSize: CGFloat, leadingWidth: CGFloat = 12) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: fontSize)
+        let textWidth = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        // Both HStack gaps count: icon → text and text → trailing spacer.
+        return ceil(textWidth + 12 + 18 + leadingWidth + 16)
+    }
+}
+
 /// Shared opaque dropdown with checked choices, hover feedback and keyboard navigation.
 struct ChoiceMenu<Value: Hashable>: View {
     let title: String
@@ -34,7 +46,6 @@ struct ChoiceMenu<Value: Hashable>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var theme
     @ViewState private var isPresented = false
-    @ViewState private var controlWidth: CGFloat = 200
 
     init(_ title: String, selection: Binding<Value>, options: [ChoiceOption<Value>], compact: Bool = false) {
         self.title = title
@@ -52,6 +63,7 @@ struct ChoiceMenu<Value: Hashable>: View {
 
     private var selectedTitle: String { options.first { $0.value == selection }?.title ?? title }
     private var surface: Color { Color(nsColor: .controlBackgroundColor) }
+    private var fontSize: CGFloat { compact ? DropdownMenuMetrics.compactFontSize : DropdownMenuMetrics.regularFontSize }
 
     var body: some View {
         Button { isPresented.toggle() } label: {
@@ -65,7 +77,7 @@ struct ChoiceMenu<Value: Hashable>: View {
                 }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }
-            .font(.system(size: compact ? 12 : 13))
+            .font(.system(size: fontSize))
             .padding(.horizontal, 10)
             .frame(maxWidth: symbol == nil ? .infinity : nil, minHeight: compact ? 28 : 32)
             .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -73,17 +85,11 @@ struct ChoiceMenu<Value: Hashable>: View {
         .buttonStyle(WorkspaceControlStyle())
         .disabled(options.isEmpty)
         .background {
-            GeometryReader { geometry in
-                Color.clear
-                    .onAppear { controlWidth = geometry.size.width }
-                    .onChange(of: geometry.size.width) { _, width in controlWidth = width }
-            }
-        }
-        .background {
             SolidChoicePopup(isPresented: $isPresented, title: title,
-                             size: CGSize(width: min(max(controlWidth, 200), 360), height: min(CGFloat(options.count) * 32 + 10, 330)),
+                             size: CGSize(width: DropdownMenuMetrics.contentWidth(titles: options.map(\.title), fontSize: fontSize),
+                                          height: min(CGFloat(options.count) * 32 + 10, 330)),
                              surface: NSColor(surface),
-                             content: SolidChoiceList(title: title, selection: $selection, options: options) { isPresented = false }
+                             content: SolidChoiceList(title: title, selection: $selection, options: options, fontSize: fontSize) { isPresented = false }
                                 .background(surface)
                                 .environment(\.appTheme, theme)
                                 .environment(\.colorScheme, colorScheme))
@@ -97,10 +103,11 @@ struct ChoiceMenu<Value: Hashable>: View {
     }
 }
 
-private struct SolidChoiceList<Value: Hashable>: View {
+struct SolidChoiceList<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [ChoiceOption<Value>]
+    let fontSize: CGFloat
     let dismiss: () -> Void
 
     @Environment(\.appTheme) private var theme
@@ -121,7 +128,7 @@ private struct SolidChoiceList<Value: Hashable>: View {
                                 Text(option.title).lineLimit(1).truncationMode(.tail)
                                 Spacer(minLength: 0)
                             }
-                            .font(.system(size: 13))
+                            .font(.system(size: fontSize))
                             .foregroundStyle(.primary)
                             .padding(.horizontal, 9)
                             .frame(height: 30)

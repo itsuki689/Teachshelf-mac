@@ -138,7 +138,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
 
 enum ChoicePopupReveal {
     static let animationKey = "choiceMenuReveal"
-    static let duration: CFTimeInterval = 0.34
+    static let duration: CFTimeInterval = 0.24
 
     static func animate(_ layer: CALayer, openingBelow: Bool) {
         // Reveal downward from a fixed top edge; text and click targets keep their size.
@@ -154,12 +154,9 @@ enum ChoicePopupReveal {
         mask.path = path(height: bounds.height)
         mask.fillColor = NSColor.black.cgColor
         let unfold = CAKeyframeAnimation(keyPath: "path")
-        // A short downward sweep, gentle recoil, then settle without leaving the window.
-        unfold.values = [path(height: min(10, bounds.height)), path(height: bounds.height),
-                         path(height: max(1, bounds.height - 4)), path(height: bounds.height)]
-        unfold.keyTimes = [0, 0.70, 0.85, 1]
-        unfold.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1),
-                                  CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut)]
+        unfold.values = [path(height: min(10, bounds.height)), path(height: bounds.height)]
+        unfold.keyTimes = [0, 1]
+        unfold.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)]
         unfold.duration = duration
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.5
@@ -181,7 +178,7 @@ enum ChoicePopupReveal {
 enum ChoicePopupPlacement {
     static func frame(anchor: CGRect, preferred: CGSize, bounds: CGRect) -> CGRect {
         let safe = bounds.insetBy(dx: 6, dy: 6)
-        let size = CGSize(width: min(preferred.width, max(1, safe.width)), height: min(preferred.height, max(1, safe.height)))
+        let size = CGSize(width: min(max(preferred.width, anchor.width), max(1, safe.width)), height: min(preferred.height, max(1, safe.height)))
         let x = min(max(anchor.minX, safe.minX), safe.maxX - size.width)
         let below = anchor.minY - size.height - 5
         let y = below >= safe.minY ? below : min(anchor.maxY + 5, safe.maxY - size.height)

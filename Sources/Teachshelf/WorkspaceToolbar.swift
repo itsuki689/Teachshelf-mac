@@ -96,15 +96,9 @@ struct WorkspaceToolbarActions: View {
             .accessibilityAction { toggleCreateMenu() }
             .onKeyPress(.downArrow) { showingCreateMenu = true; return .handled }
             .background {
-                SolidChoicePopup(isPresented: $showingCreateMenu, title: "新建", size: CGSize(width: 212, height: 76),
+                SolidChoicePopup(isPresented: $showingCreateMenu, title: "新建", size: CGSize(width: DropdownMenuMetrics.contentWidth(titles: createItems.map(\.title), fontSize: DropdownMenuMetrics.regularFontSize, leadingWidth: 16), height: 76),
                                  surface: .controlBackgroundColor,
-                                 content: ActionMenuList(items: [
-                                    ActionMenuItem(title: "新建课程…", symbol: "books.vertical") {
-                                        guard store.beforeLeavingMaterial?() != false else { return }
-                                        store.courseToEdit = nil; store.showingCourseEditor = true
-                                    },
-                                    ActionMenuItem(title: "新建计划…", symbol: "calendar.badge.plus") { store.startToolbarPlan() }
-                                 ]) { showingCreateMenu = false }
+                                 content: ActionMenuList(items: createItems) { showingCreateMenu = false }
                                     .environment(\.appTheme, theme).environment(\.colorScheme, colorScheme))
             }
         } else {
@@ -138,6 +132,16 @@ struct WorkspaceToolbarActions: View {
         }
     }
 
+    private var createItems: [ActionMenuItem] {
+        [
+            ActionMenuItem(title: "新建课程…", symbol: "books.vertical") {
+                guard store.beforeLeavingMaterial?() != false else { return }
+                store.courseToEdit = nil; store.showingCourseEditor = true
+            },
+            ActionMenuItem(title: "新建计划…", symbol: "calendar.badge.plus") { store.startToolbarPlan() }
+        ]
+    }
+
     private func activate(_ action: ToolbarAction) {
         guard !store.isBusy else { return }
         if action != .update { updateFeedback.cancel() }
@@ -159,7 +163,7 @@ struct WorkspaceToolbarActions: View {
         case .importMaterials:
             let repository = store.repository
             let location = store.workspaceLocation
-            importFeedback.start(reduceMotion: reduceMotion) {
+            importFeedback.start(reduceMotion: reduceMotion, timing: .immediate) {
                 guard store.repository === repository, store.workspaceLocation == location else { return }
                 store.chooseImport()
             }

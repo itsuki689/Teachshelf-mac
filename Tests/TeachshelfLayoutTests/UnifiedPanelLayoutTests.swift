@@ -5,6 +5,49 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor @Suite(.serialized) struct UnifiedPanelLayoutTests {
+    @Test func actualMenuRowsRenderAtTheirMeasuredWidthsInBothTextSizes() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 170), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for fontSize in [DropdownMenuMetrics.compactFontSize, DropdownMenuMetrics.regularFontSize] {
+            for (name, titles) in [("short", ["全部类别", "参考资料", "课件"]),
+                                   ("long", ["所有课程", "鼓楼腰旗橄榄球1（鼓楼校区高年级）", "2026-2027学年 第1学期"])] {
+                let width = DropdownMenuMetrics.contentWidth(titles: titles, fontSize: fontSize)
+                let host = NSHostingView(rootView: SolidChoiceList(title: "选项", selection: .constant(0),
+                    options: titles.enumerated().map { ChoiceOption(value: $0.offset, title: $0.element) }, fontSize: fontSize) {}
+                    .background(Color.white).environment(\.colorScheme, .light))
+                window.contentView = host
+                window.setContentSize(NSSize(width: width, height: 108))
+                try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+                #expect(host.bounds.width == width)
+                if let path = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"],
+                   let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path).appendingPathComponent("menu-\(name)-\(Int(fontSize)).png"))
+                }
+            }
+        }
+    }
+
+    @Test func menusFitTheLongestOptionOrTriggerUsingTheSameTextSize() {
+        let short = ["全部类别", "课件"]
+        let regular = DropdownMenuMetrics.contentWidth(titles: short, fontSize: DropdownMenuMetrics.regularFontSize)
+        let compact = DropdownMenuMetrics.contentWidth(titles: short, fontSize: DropdownMenuMetrics.compactFontSize)
+        #expect(compact < regular)
+        #expect(regular < 200)
+        let longTitle = String(repeating: "带有完整名称的课程", count: 4)
+        let long = DropdownMenuMetrics.contentWidth(titles: short + [longTitle], fontSize: DropdownMenuMetrics.regularFontSize)
+        #expect(long > 360)
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        for (buttonWidth, contentWidth, expected) in [(280.0, regular, 280.0), (34.0, long, long)] {
+            let frame = ChoicePopupPlacement.frame(anchor: CGRect(x: 100, y: 620, width: buttonWidth, height: 32),
+                                                    preferred: CGSize(width: contentWidth, height: 150), bounds: bounds)
+            #expect(frame.width == expected)
+            #expect(bounds.contains(frame))
+        }
+    }
+
     @Test func dropdownsFlipAndStayInsideWindowAtEveryEdge() {
         let window = CGRect(x: 200, y: 100, width: 777, height: 580)
         for point in [CGPoint(x: 205, y: 105), CGPoint(x: 950, y: 105), CGPoint(x: 205, y: 650), CGPoint(x: 950, y: 650)] {

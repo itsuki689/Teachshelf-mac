@@ -54,7 +54,7 @@ import Testing
         #expect(presentations == 1)
     }
 
-    @Test func importArrowVisiblyMovesBeforePresentationOnEveryClick() throws {
+    @Test func importPanelOpensImmediatelyWhileItsArrowAnimatesAndDoesNotOpenAgainAtCompletion() throws {
         _ = NSApplication.shared
         let feedback = ToolbarActionFeedback()
         let host = NSHostingView(rootView: ImportArtwork(feedback: feedback))
@@ -67,13 +67,22 @@ import Testing
         var presentations = 0
         for click in 1...2 {
             let before = try pixels(in: host)
-            var movedBeforePresentation = false
-            feedback.start(reduceMotion: false) { presentations += 1 }
-            try waitUntil {
-                if presentations < click, try self.pixels(in: host) != before { movedBeforePresentation = true }
-                return presentations == click
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 50),
+                                styleMask: [.titled], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            defer { window.endSheet(panel); panel.close() }
+            feedback.start(reduceMotion: false, timing: .immediate) {
+                presentations += 1
+                window.beginSheet(panel, completionHandler: nil)
             }
-            #expect(movedBeforePresentation)
+            #expect(presentations == click)
+            #expect(window.attachedSheet === panel)
+            feedback.start(reduceMotion: false, timing: .immediate) { presentations += 100 }
+            #expect(presentations == click)
+            try waitUntil { try self.pixels(in: host) != before }
+            #expect(window.attachedSheet === panel)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            #expect(presentations == click)
             #expect(feedback.progress == Double(click))
         }
     }
