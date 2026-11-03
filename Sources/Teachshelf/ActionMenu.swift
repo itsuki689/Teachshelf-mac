@@ -32,7 +32,7 @@ struct ActionMenu: View {
         .onKeyPress(.downArrow) { presented = true; return .handled }
         .background {
             SolidChoicePopup(isPresented: $presented, title: title,
-                             size: CGSize(width: DropdownMenuMetrics.contentWidth(titles: items.map(\.title), fontSize: DropdownMenuMetrics.regularFontSize, leadingWidth: 16),
+                             size: CGSize(width: DropdownMenuMetrics.contentWidth(titles: items.map(\.title), fontSize: DropdownMenuMetrics.regularFontSize, leadingWidth: items.contains { !$0.symbol.isEmpty } ? 16 : 0),
                                           height: min(330, CGFloat(items.count * 32 + items.filter(\.separatorBefore).count * 9 + 12))),
                              surface: .controlBackgroundColor,
                              content: ActionMenuList(items: items) { presented = false }
@@ -46,6 +46,7 @@ struct ActionMenuList: View {
     let dismiss: () -> Void
     @Environment(\.appTheme) private var theme
     @ViewState private var highlighted = 0
+    private var hasSymbols: Bool { items.contains { !$0.symbol.isEmpty } }
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -55,17 +56,20 @@ struct ActionMenuList: View {
                         if item.separatorBefore { Divider().padding(.vertical, 4) }
                         Button { choose(index) } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: item.checked ? "checkmark" : (item.symbol.isEmpty ? "circle" : item.symbol))
-                                    .font(.system(size: 12)).frame(width: 16)
-                                    .opacity(item.checked || !item.symbol.isEmpty ? 1 : 0)
+                                if hasSymbols {
+                                    Image(systemName: item.symbol.isEmpty ? "circle" : item.symbol)
+                                        .font(.system(size: 12)).frame(width: 16)
+                                        .opacity(item.symbol.isEmpty ? 0 : 1)
+                                }
                                 Text(item.title).font(.system(size: DropdownMenuMetrics.regularFontSize)).lineLimit(1)
                                 Spacer(minLength: 0)
-                            }.foregroundStyle(item.destructive ? Color.red : .primary)
+                            }.foregroundStyle(item.destructive ? Color.red : (item.checked ? theme.ink : .primary))
                                 .padding(.horizontal, 9).frame(height: 30)
-                                .background(highlighted == index ? theme.selection : .clear, in: RoundedRectangle(cornerRadius: 5))
+                                .background(highlighted == index || item.checked ? theme.selection : .clear, in: RoundedRectangle(cornerRadius: 5))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).onHover { if $0 { highlighted = index } }
                             .accessibilityLabel(item.title).accessibilityValue(item.checked ? "已选中" : "").id(index)
+                            .accessibilityAddTraits(item.checked ? .isSelected : [])
                     }
                 }.padding(6)
             }.onChange(of: highlighted) { _, index in proxy.scrollTo(index) }

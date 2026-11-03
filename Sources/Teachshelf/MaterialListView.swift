@@ -873,6 +873,21 @@ private final class MaterialSelectionAccessibilityCell: NSTableCellView {
     }
 }
 
+struct MaterialSelectionToggle: NSViewRepresentable {
+    let title: String
+    let selected: Bool
+    let color: Color
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> MaterialSelectionButton {
+        MaterialSelectionButton(frame: NSRect(x: 0, y: 0, width: 18, height: 18))
+    }
+    func updateNSView(_ button: MaterialSelectionButton, context: Context) {
+        button.configure(title: title, state: selected ? .on : .off, editing: true,
+                         enabled: context.environment.isEnabled, tint: NSColor(color), action: action)
+    }
+}
+
 final class MaterialSelectionButton: NSButton {
     weak var accessibilityContainer: NSView?
     override func accessibilityParent() -> Any? { accessibilityContainer ?? super.accessibilityParent() }
@@ -893,7 +908,6 @@ final class MaterialSelectionButton: NSButton {
         let box = bounds.insetBy(dx: 1, dy: 1)
         let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
         if state == .off {
-            NSColor.quaternaryLabelColor.withAlphaComponent(isEnabled ? 0.16 : 0.08).setFill(); path.fill()
             NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setStroke(); path.lineWidth = 1; path.stroke()
         } else {
             tint.withAlphaComponent(isEnabled ? 1 : 0.35).setFill(); path.fill()

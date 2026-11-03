@@ -26,15 +26,15 @@ enum DropdownMenuMetrics {
     static let regularFontSize: CGFloat = 13
     static let compactFontSize: CGFloat = 12
 
-    static func contentWidth(titles: [String], fontSize: CGFloat, leadingWidth: CGFloat = 12) -> CGFloat {
+    static func contentWidth(titles: [String], fontSize: CGFloat, leadingWidth: CGFloat = 0) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize)
         let textWidth = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        // Both HStack gaps count: icon → text and text → trailing spacer.
-        return ceil(textWidth + 12 + 18 + leadingWidth + 16)
+        // Text → spacer, plus icon → text only when the menu has an icon column.
+        return ceil(textWidth + 12 + 18 + (leadingWidth > 0 ? leadingWidth + 16 : 8))
     }
 }
 
-/// Shared opaque dropdown with checked choices, hover feedback and keyboard navigation.
+/// Shared opaque dropdown with highlighted choices, hover feedback and keyboard navigation.
 struct ChoiceMenu<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
@@ -120,16 +120,11 @@ struct SolidChoiceList<Value: Hashable>: View {
                     ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                         Button { choose(option) } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(theme.ink)
-                                    .opacity(selection == option.value ? 1 : 0)
-                                    .frame(width: 12)
                                 Text(option.title).lineLimit(1).truncationMode(.tail)
                                 Spacer(minLength: 0)
                             }
                             .font(.system(size: fontSize))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(selection == option.value ? theme.ink : .primary)
                             .padding(.horizontal, 9)
                             .frame(height: 30)
                             .background(highlighted == index ? theme.selection : .clear, in: RoundedRectangle(cornerRadius: 5))

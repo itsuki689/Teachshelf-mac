@@ -248,8 +248,10 @@ struct LibraryWorkspace: View {
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
                 if store.materialEditing {
-                    Toggle("选择：\(material.title)", isOn: Binding(get: { store.selectedMaterialIDs.contains(material.id) }, set: { _ in selectCover(material.id, extending: true) }))
-                        .toggleStyle(.checkbox).tint(store.materialSelectionColor(material)).labelsHidden().padding(8)
+                    MaterialSelectionToggle(title: material.title, selected: store.selectedMaterialIDs.contains(material.id),
+                                            color: store.materialSelectionColor(material)) {
+                        selectCover(material.id, extending: true)
+                    }.frame(width: 18, height: 18).padding(8)
                 }
             }
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(reorderTargetID == material.id ? theme.ink : .clear, lineWidth: 2).allowsHitTesting(false) }
