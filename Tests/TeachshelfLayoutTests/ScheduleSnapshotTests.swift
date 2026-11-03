@@ -1,0 +1,88 @@
+import AppKit
+import SwiftUI
+import Testing
+import TeachshelfCore
+@testable import Teachshelf
+
+@MainActor @Suite(.serialized) struct ScheduleSnapshotTests {
+    @Test func copiesOnlyTheDisplayedWeekAsPNGInBothAppearancesWithoutChangingLibrary() async throws {
+        _ = NSApplication.shared
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("schedule-snapshot-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let repository = try LibraryRepository(root: path)
+        let monday = try #require(TimetableTerm.academicCalendar.date(from: DateComponents(year: 2026, month: 11, day: 2)))
+        try repository.saveTimetableTerm(TimetableTerm(name: "截图验证学期", weekOneMonday: monday, weekCount: 1,
+            sectionTimes: UndergraduateTimetableDefaults.sectionTimes,
+            meetings: [TimetableMeeting(title: "周一课程", weeks: [1], weekday: 1, startSection: 1, sectionCount: 2),
+                       TimetableMeeting(title: "周日第11节", weeks: [1], weekday: 7, startSection: 11, sectionCount: 1)]))
+        let store = AppStore(repository: repository, remembersLocation: false)
+        let selection = ScheduleSelection(selectedDate: monday)
+        selection.reconcile(store.state)
+        let before = try Data(contentsOf: path.appendingPathComponent("library.json"))
+        let snapshot = ScheduleSnapshot()
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1000, height: 650),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for (scheme, size) in [(ColorScheme.light, CGSize(width: 750, height: 600)), (.dark, CGSize(width: 552, height: 570))] {
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let week = ScheduleWeekView(selection: selection, adjusting: .constant(false), onMeeting: { _ in },
+                onPlan: { _ in }, onCreate: { _, _ in })
+                .frame(width: size.width, height: size.height)
+                .background(Color(nsColor: .textBackgroundColor))
+                .background(ScheduleSnapshotAnchor(snapshot: snapshot))
+            let host = NSHostingView(rootView: VStack(spacing: 0) {
+                Color(red: 0, green: 1, blue: 0).frame(height: 45) // Navigation must not enter the PNG.
+                HStack(spacing: 0) {
+                    week
+                    Color(red: 1, green: 0, blue: 1).frame(width: 230) // Inspector must not enter the PNG.
+                }
+            }.environmentObject(store).environment(\.colorScheme, scheme)
+                .environment(\.appTheme, AppTheme(hex: "#3B72B8", dark: scheme == .dark)))
+            window.contentView = host
+            window.setContentSize(CGSize(width: size.width + 230, height: size.height + 45))
+            window.orderFront(nil)
+            try await Task.sleep(for: .milliseconds(180))
+            pasteboard.setString("previous clipboard", forType: .string)
+            let pixels = try snapshot.copy(to: pasteboard)
+            let png = try #require(pasteboard.data(forType: .png))
+            #expect(png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+            #expect(pasteboard.string(forType: .string) == nil)
+            let bitmap = try #require(NSBitmapImageRep(data: png))
+            #expect(CGSize(width: bitmap.pixelsWide, height: bitmap.pixelsHigh) == pixels)
+            #expect(abs(pixels.width - size.width * window.backingScaleFactor) <= 2)
+            #expect(abs(pixels.height - size.height * window.backingScaleFactor) <= 2)
+            var nonBackgroundPixels = 0
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 8) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
+                    let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                    #expect(!(color.redComponent > 0.95 && color.blueComponent > 0.95 && color.greenComponent < 0.05))
+                    #expect(!(color.greenComponent > 0.95 && color.redComponent < 0.05 && color.blueComponent < 0.05))
+                    if abs(color.redComponent - color.blueComponent) > 0.08 { nonBackgroundPixels += 1 }
+                }
+            }
+            #expect(nonBackgroundPixels > 50) // The course cards are rendered, not a blank background.
+            if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"] {
+                try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("week-\(scheme).png"))
+            }
+        }
+        #expect(try Data(contentsOf: path.appendingPathComponent("library.json")) == before)
+        #expect(selection.selectedDate == monday)
+    }
+
+    @Test func unavailableCanvasKeepsThePreviousClipboard() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.setString("keep", forType: .string)
+        let count = pasteboard.changeCount
+        let snapshot = ScheduleSnapshot()
+        #expect(throws: LibraryError.self) { try snapshot.copy(to: pasteboard) }
+        let detached = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 600))
+        snapshot.canvas = detached
+        #expect(throws: LibraryError.self) { try snapshot.copy(to: pasteboard) }
+        #expect(pasteboard.changeCount == count)
+        #expect(pasteboard.string(forType: .string) == "keep")
+    }
+}

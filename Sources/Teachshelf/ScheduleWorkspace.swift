@@ -14,6 +14,7 @@ private struct ScheduleContent: View {
     @AppStorage("planViewMode") private var savedMode = ScheduleMode.week.rawValue
     @ViewState private var panel: SchedulePanel?
     @ViewState private var adjusting = false
+    @StateObject private var snapshot = ScheduleSnapshot()
 
     private var terms: [TimetableTerm] { store.state.timetableTerms.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending } }
     private var term: TimetableTerm? { selection.term(in: store.state) }
@@ -34,6 +35,7 @@ private struct ScheduleContent: View {
                         case .week:
                             ScheduleWeekView(selection: selection, adjusting: $adjusting, onMeeting: showMeeting,
                                              onPlan: editOccurrence, onCreate: createEmptyPlan)
+                                .background(ScheduleSnapshotAnchor(snapshot: snapshot))
                         case .agenda:
                             ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence)
                         }
@@ -150,6 +152,11 @@ private struct ScheduleContent: View {
             Button { selection.shift(1, in: store.state) } label: { Image(systemName: "chevron.right") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) >= (term?.weekCount ?? 1)).help(selection.mode == .month ? "下个月" : (selection.mode == .agenda ? "后一天" : "下一周"))
             Spacer(minLength: 0)
+            Button(action: copyWeek) { Label("拍摄课表", systemImage: "camera").labelStyle(.iconOnly) }
+                .buttonStyle(.bordered).controlSize(.regular)
+                .disabled(selection.mode != .week)
+                .help(selection.mode == .week ? "将当前周课表复制为 PNG，不含右侧计划栏" : "请切换到周视图后拍摄课表")
+                .accessibilityLabel("拍摄课表并复制 PNG").accessibilityIdentifier("schedule.snapshot")
             Button { createPlan() } label: { Label("新建计划", systemImage: "plus") }
                 .buttonStyle(.bordered).controlSize(.regular).fixedSize()
                 .accessibilityIdentifier("schedule.create")
@@ -226,6 +233,13 @@ private struct ScheduleContent: View {
     private func createPlan() {
         panel = .task(StudyTask(title: "", courseID: selection.courseID, startsAt: selection.selectedDate, isAllDay: false,
                                 hasExecutionTime: true, completionRequired: false), true, nil)
+    }
+    private func copyWeek() {
+        guard selection.mode == .week else { return }
+        do {
+            try snapshot.copy()
+            store.status = "当前周课表已复制为 PNG，可直接粘贴"
+        } catch { store.report(error) }
     }
     private func createEmptyPlan(_ begin: Date, _ end: Date) {
         panel = .task(StudyTask(title: "空", kind: "空", courseID: selection.courseID, startsAt: begin, isAllDay: false,
