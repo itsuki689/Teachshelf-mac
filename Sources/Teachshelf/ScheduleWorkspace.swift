@@ -139,16 +139,9 @@ private struct ScheduleContent: View {
             Button { selection.shift(-1, in: store.state) } label: { Image(systemName: "chevron.left") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) <= 1).help(selection.mode == .month ? "上个月" : (selection.mode == .agenda ? "前一天" : "上一周"))
             if selection.mode == .week, let term {
-                Menu {
-                    ForEach(1...max(1, term.weekCount), id: \.self) { week in
-                        Button { selection.setWeek(week, in: store.state) } label: {
-                            if selection.week(in: store.state) == week { Label("第 \(week) 周", systemImage: "checkmark") }
-                            else { Text("第 \(week) 周") }
-                        }
-                    }
-                } label: {
-                    Text(selection.week(in: store.state).map { "第 \($0) 周" } ?? "学期外").font(.callout.weight(.semibold)).monospacedDigit()
-                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("计划周次")
+                ChoiceMenu("计划周次", selection: Binding(get: { selection.week(in: store.state) ?? 0 }, set: { selection.setWeek($0, in: store.state) }),
+                           options: (1...max(1, term.weekCount)).map { ChoiceOption(value: $0, title: "第 \($0) 周") }, compact: true)
+                    .frame(width: 100)
             }
             if !undatedWeek {
                 Text(dateTitle).font(.system(size: 14, weight: .semibold)).lineLimit(1).monospacedDigit()
@@ -176,14 +169,13 @@ private struct ScheduleContent: View {
 
     private var filters: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ChoiceMenu("计划学期", selection: Binding(get: { selection.termID }, set: { selection.setTerm($0, in: store.state) }), selectedTitle: term?.name ?? "全部学期", compact: true) {
-                if selection.mode != .week || terms.isEmpty { Text("全部学期").tag(nil as UUID?) }
-                ForEach(terms) { Text($0.name).tag(Optional($0.id)) }
-            }.disabled(terms.isEmpty)
+            ChoiceMenu("计划学期", selection: Binding(get: { selection.termID }, set: { selection.setTerm($0, in: store.state) }),
+                       options: (selection.mode != .week || terms.isEmpty ? [ChoiceOption(value: nil as UUID?, title: "全部学期")] : [])
+                           + terms.map { ChoiceOption(value: Optional($0.id), title: $0.name) }, compact: true)
+                .disabled(terms.isEmpty)
             CourseMenu(selection: $selection.courseID, courses: selection.filteredCourses(in: store.state))
-            ChoiceMenu("计划筛选", selection: $selection.planFilter, selectedTitle: selection.planFilter.rawValue, compact: true) {
-                ForEach(SchedulePlanFilter.allCases) { Text($0.rawValue).tag($0) }
-            }
+            ChoiceMenu("计划筛选", selection: $selection.planFilter,
+                       options: SchedulePlanFilter.allCases.map { ChoiceOption(value: $0, title: $0.rawValue) }, compact: true)
             HStack(spacing: 16) {
                 Toggle("固定", isOn: $selection.showsCourses).help("显示导入课程与自动 DDL 等固定计划")
                 Toggle("活动", isOn: $selection.showsTasks).help("显示手动创建的活动计划")
@@ -214,7 +206,8 @@ private struct ScheduleContent: View {
             if !undated.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("\(undated.count) 个学期尚未设置开学日期，课程可在周课表中查看。", systemImage: "calendar.badge.exclamationmark")
-                    Menu("设置学期") { ForEach(undated) { term in Button(term.name) { panel = .settings(term) } } }.menuStyle(.borderlessButton).fixedSize()
+                    ActionMenu(title: "设置学期", symbol: "calendar", iconOnly: false,
+                               items: undated.map { term in ActionMenuItem(title: term.name, symbol: "calendar") { panel = .settings(term) } })
                 }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

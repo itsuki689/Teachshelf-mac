@@ -16,13 +16,9 @@ struct AccentColorEditor: View {
     private var inputIsValid: Bool { RGBColor(hex: hexInput) != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("强调色").font(.system(size: 25, weight: .semibold, design: .rounded))
-                Text("为按钮、选中项和重点信息选择颜色。课程颜色保持独立。")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-
+        SecondaryPanel(title: "强调色", subtitle: "为按钮、选中项和重点信息选择颜色。课程颜色保持独立。",
+                       symbol: "paintpalette", width: 550, height: 560) {
+            SecondaryPanelBody {
             VStack(alignment: .leading, spacing: 10) {
                 Text("12 种预设").font(.caption).foregroundStyle(.secondary)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
@@ -86,8 +82,8 @@ struct AccentColorEditor: View {
                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
 
             Button("恢复默认松柏绿") { apply(ColorPalette.defaultAccent) }.buttonStyle(.plain).foregroundStyle(theme.ink)
-            Divider()
-            HStack {
+            }
+        } actions: {
                 Text("保存后记住颜色；取消会还原。")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -99,8 +95,7 @@ struct AccentColorEditor: View {
                     if store.saveAccentPreview(sessionID: sessionID) { dismiss() }
                 }.appPrimaryButton().keyboardShortcut(.defaultAction)
                     .disabled(!inputIsValid || store.isBusy || store.accentPreviewID != sessionID)
-            }
-        }.padding(26).frame(width: 500)
+        }
             .appTheme()
             .dismissColorPanelAutomatically()
             .onAppear { hexInput = selectedHex }

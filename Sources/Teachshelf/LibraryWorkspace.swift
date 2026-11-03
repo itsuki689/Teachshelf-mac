@@ -8,6 +8,7 @@ struct LibraryWorkspace: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("libraryPresentation") private var presentation = "list"
+    @StateObject private var importFeedback = ToolbarActionFeedback()
     @ViewState private var dropTarget = false
     @ViewState private var showInspector = true
     @ViewState private var showingCoursePlans = false
@@ -22,7 +23,6 @@ struct LibraryWorkspace: View {
     var body: some View {
         VStack(spacing: 0) {
             commandBar
-            if store.currentCourseID != nil || store.navigation == .unassigned { folderNavigation }
             if let courseID = store.currentCourseID {
                 let tasks = store.state.tasks.filter { $0.courseID == courseID && $0.completionRequired && !$0.isArchived && !$0.isCompleted && $0.cancelledAt == nil }
                 if !tasks.isEmpty {
@@ -84,6 +84,8 @@ struct LibraryWorkspace: View {
             FileDropLoader.load(providers) { urls in store.importURLs = urls; store.showingImport = !urls.isEmpty }
             return true
         }
+        .onDisappear { importFeedback.cancel() }
+        .onChange(of: store.navigation) { _, _ in importFeedback.cancel() }
         .onChange(of: store.selectedMaterialIDs) { _, ids in if !ids.isEmpty { showInspector = true } }
         .sheet(isPresented: $showingCoursePlans) {
             PlanListSheet(courseID: store.currentCourseID, pendingOnly: true)
@@ -99,68 +101,79 @@ struct LibraryWorkspace: View {
         return "课件、教材与灵感，井然有序。"
     }
 
+    private var courseEditAction: (() -> Void)? {
+        guard let course = store.state.courses.first(where: { $0.id == store.currentCourseID }) else { return nil }
+        return {
+            guard store.beforeLeavingMaterial?() != false else { return }
+            store.courseToEdit = course
+            store.showingCourseEditor = true
+        }
+    }
+
     private var commandBar: some View {
-        WorkspaceCommandBar(title: store.title, subtitle: subtitle, countLabel: "\(store.materialBrowserSelectableIDs.count) 份") {
-            Button(store.materialEditing ? "完成" : "编辑") {
-                guard store.beforeLeavingMaterial?() != false else { return }
-                store.materialEditing.toggle()
-            }.buttonStyle(.bordered).frame(width: 54).accessibilityLabel(store.materialEditing ? "完成资料编辑" : "编辑资料")
-            if let id = store.currentCourseID, let course = store.state.courses.first(where: { $0.id == id }) {
-                let connection = store.state.teachingConnections.first { $0.courseID == id }
-                Button {
-                    guard store.beforeLeavingMaterial?() != false else { return }
-                    store.teachingUpdateAll = false; store.teachingConnectionToOpen = connection?.id; store.showingTeachingWebsite = true
-                } label: { Label(connection == nil ? "连接教学网站" : "网站更新", systemImage: connection == nil ? "globe" : "arrow.clockwise") }
-                    .buttonStyle(.bordered).help(connection == nil ? "连接课件、作业与实验" : "检查网站课件和作业的更新")
-                Button { store.courseToEdit = course; store.showingCourseEditor = true } label: { Image(systemName: "ellipsis.circle") }.buttonStyle(.borderless).help("编辑课程")
-            } else if !store.state.teachingConnections.isEmpty {
-                Button {
-                    guard store.beforeLeavingMaterial?() != false else { return }
-                    store.teachingUpdateAll = true; store.teachingConnectionToOpen = nil; store.showingTeachingWebsite = true
-                } label: { Label("网站更新", systemImage: "arrow.triangle.2.circlepath") }
-                    .buttonStyle(.bordered).help("检查所有已连接课程的网站更新")
-            }
-            Picker("视图", selection: $presentation) {
-                Image(systemName: "list.bullet").tag("list")
-                Image(systemName: "square.grid.2x2").tag("covers")
-            }.labelsHidden().pickerStyle(.segmented).tint(theme.controlAccent).frame(width: 82).help("列表 / 封面")
-            Button {
-                guard store.beforeLeavingMaterial?() != false else { return }
-                showInspector.toggle()
-            } label: { Image(systemName: "sidebar.right") }.buttonStyle(.borderless).help("资料信息")
-                .disabled(store.selectedMaterial == nil)
+        WorkspaceCommandBar(title: store.title, subtitle: subtitle,
+                            countLabel: "\(store.materialBrowserSelectableIDs.count) 份", titleAction: courseEditAction) {
+            EmptyView()
         } controls: {
-            ZStack {
-                filters.opacity(store.materialEditing ? 0 : 1).allowsHitTesting(!store.materialEditing).accessibilityHidden(store.materialEditing)
-                editingBar.opacity(store.materialEditing ? 1 : 0).allowsHitTesting(store.materialEditing).accessibilityHidden(!store.materialEditing)
+            HStack(spacing: 12) {
+                folderNavigation
+                Button(store.materialEditing ? "完成" : "编辑") {
+                    guard store.beforeLeavingMaterial?() != false else { return }
+                    store.materialEditing.toggle()
+                }.buttonStyle(.borderless).foregroundStyle(theme.ink)
+                    .accessibilityLabel(store.materialEditing ? "完成资料编辑" : "编辑资料")
+                Spacer(minLength: 4)
+                ZStack(alignment: .trailing) {
+                    filters.opacity(store.materialEditing ? 0 : 1).allowsHitTesting(!store.materialEditing).accessibilityHidden(store.materialEditing)
+                    editingBar.opacity(store.materialEditing ? 1 : 0).allowsHitTesting(store.materialEditing).accessibilityHidden(!store.materialEditing)
+                }.fixedSize(horizontal: true, vertical: false)
             }.frame(height: 32)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.materialEditing)
         }
     }
 
     private var filters: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索名称、课程、标签和备注", text: $store.search).textFieldStyle(.plain)
-                if !store.search.isEmpty { Button { store.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain) }
-            }.padding(.horizontal, 10).frame(height: 31).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
-            ChoiceMenu("格式", selection: $store.formatFilter, selectedTitle: store.formatFilter) {
-                ForEach(store.fileTypes, id: \.self) { Text($0) }
-            }.frame(width: 110)
-            ChoiceMenu("类别", selection: $store.categoryFilter, selectedTitle: store.categoryFilter) {
-                Text("全部类别").tag("全部类别"); ForEach(store.categories, id: \.self) { Text($0).tag($0) }
-            }.frame(width: 120)
+        HStack(spacing: 8) {
+            ChoiceMenu("格式", selection: $store.formatFilter,
+                       options: store.fileTypes.map { ChoiceOption(value: $0, title: $0) })
+                .iconOnly("doc", active: store.formatFilter != "全部格式")
+            ChoiceMenu("类别", selection: $store.categoryFilter,
+                       options: (["全部类别"] + store.categories).map { ChoiceOption(value: $0, title: $0) })
+                .iconOnly("tag", active: store.categoryFilter != "全部类别")
             if let courseID = store.currentCourseID {
-                SolidChoiceMenu("资料排序", selection: Binding(get: { store.materialSortMode }, set: { mode in
+                ChoiceMenu("资料排序", selection: Binding(get: { store.materialSortMode }, set: { mode in
                     store.perform { try store.repository.setMaterialSort(mode, courseID: courseID) }
                 }), options: MaterialSortMode.allCases.map { ChoiceOption(value: $0, title: $0.title) })
-                    .frame(width: 128).help(store.canReorderMaterials ? "拖曳资料调整顺序，自动保存" : (store.materialSortMode == .name ? "名称按自然顺序排列" : "时间按导入时间从新到旧排列"))
+                    .iconOnly("arrow.up.arrow.down")
             } else {
-                ChoiceMenu("排序", selection: $store.sort, selectedTitle: store.sort) {
-                    ForEach(["最近添加", "名称", "最近打开", "文件大小"], id: \.self) { Text($0).tag($0) }
-                }.frame(width: 110)
+                ChoiceMenu("排序", selection: $store.sort,
+                           options: ["最近添加", "名称", "最近打开", "文件大小"].map { ChoiceOption(value: $0, title: $0) })
+                    .iconOnly("arrow.up.arrow.down")
             }
+            Divider().frame(height: 20)
+            if store.currentCourseID != nil {
+                WorkspaceIconButton(title: "新建文件夹", symbol: "folder.badge.plus") { organize([]) }
+            }
+            Button {
+                let location = store.workspaceLocation
+                let repository = store.repository
+                importFeedback.start(reduceMotion: reduceMotion) {
+                    guard store.repository === repository, store.workspaceLocation == location, !store.isBusy else { return }
+                    store.chooseImport()
+                }
+            } label: {
+                ToolbarImportArtwork(phase: importFeedback.progress).frame(width: 34, height: 32)
+            }.buttonStyle(WorkspaceControlStyle(primary: true))
+                .accessibilityLabel("导入资料").help("导入文件或文件夹 · ⌘O").disabled(store.isBusy)
+            Divider().frame(height: 20)
+            Picker("视图", selection: $presentation) {
+                Image(systemName: "list.bullet").tag("list")
+                Image(systemName: "square.grid.2x2").tag("covers")
+            }.labelsHidden().pickerStyle(.segmented).tint(theme.controlAccent).frame(width: 82).help("列表 / 封面")
+            WorkspaceIconButton(title: "资料信息", symbol: "sidebar.right") {
+                guard store.beforeLeavingMaterial?() != false else { return }
+                showInspector.toggle()
+            }.disabled(store.selectedMaterial == nil)
         }
     }
 
@@ -280,35 +293,31 @@ struct LibraryWorkspace: View {
     }
 
     private var editingBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Text("已选择 \(store.selectedVisibleMaterialIDs.count) 份").font(.callout.weight(.medium))
-            Button("全选") { store.selectMaterials(store.materialBrowserSelectableIDs) }
-            Button("取消选择") { store.selectMaterials([]) }.disabled(store.selectedVisibleMaterialIDs.isEmpty)
-            Spacer(minLength: 4)
-            Button { organize(store.selectedVisibleMaterialIDs) } label: { Label("移入文件夹", systemImage: "folder.badge.plus") }
+            Button("全选") { store.selectMaterials(store.materialBrowserSelectableIDs) }.buttonStyle(.borderless)
+            Button("取消选择") { store.selectMaterials([]) }.buttonStyle(.borderless).disabled(store.selectedVisibleMaterialIDs.isEmpty)
+            WorkspaceIconButton(title: "移入文件夹", symbol: "folder.badge.plus") { organize(store.selectedVisibleMaterialIDs) }
                 .disabled(store.currentCourseID == nil || store.selectedVisibleMaterialIDs.isEmpty)
-            Button { store.exportMaterials(store.selectedVisibleMaterialIDs) } label: { Label("导出 ZIP", systemImage: "square.and.arrow.up") }
+            WorkspaceIconButton(title: "导出 ZIP", symbol: "square.and.arrow.up") { store.exportMaterials(store.selectedVisibleMaterialIDs) }
                 .disabled(store.selectedVisibleMaterialIDs.isEmpty)
-            Button(role: .destructive) { store.removeMaterials(store.selectedVisibleMaterialIDs) } label: { Label("删除", systemImage: "trash") }
+            WorkspaceIconButton(title: "删除资料", symbol: "trash") { store.removeMaterials(store.selectedVisibleMaterialIDs) }
                 .disabled(store.selectedVisibleMaterialIDs.isEmpty)
-        }.controlSize(.small)
+        }
     }
 
     private var folderNavigation: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Button("课程资料") { store.openMaterialFolder(nil) }.buttonStyle(.plain)
-                    .onDrop(of: [.teachshelfMaterial], isTargeted: nil) { store.acceptMaterialDrop($0, into: nil, grouping: true) }
-                ForEach(MaterialOrdering.folderPath(store.materialFolderID, in: store.state.materialFolders)) { folder in
-                    Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
-                    Button(folder.name) { store.openMaterialFolder(folder.id) }.buttonStyle(.plain).lineLimit(1)
-                        .onDrop(of: [.teachshelfMaterial], isTargeted: nil) { store.acceptMaterialDrop($0, into: folder.id, grouping: true) }
-                }
-                Spacer()
-                if store.canReorderMaterials { Text("拖曳调整顺序").foregroundStyle(.secondary).font(.caption) }
-                Button { organize([]) } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }.buttonStyle(.plain)
-            }.font(.callout)
-        }.padding(.horizontal, 24).padding(.top, 2).padding(.bottom, 12)
+        HStack(spacing: 6) {
+            Button(store.currentCourseID != nil ? "课程资料" : "资料") { store.openMaterialFolder(nil) }
+                .buttonStyle(.plain).fixedSize()
+                .onDrop(of: [.teachshelfMaterial], isTargeted: nil) { store.acceptMaterialDrop($0, into: nil, grouping: true) }
+            ForEach(MaterialOrdering.folderPath(store.materialFolderID, in: store.state.materialFolders)) { folder in
+                Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
+                Button(folder.name) { store.openMaterialFolder(folder.id) }.buttonStyle(.plain).lineLimit(1)
+                    .help(MaterialOrdering.folderPath(folder.id, in: store.state.materialFolders).map(\.name).joined(separator: " / "))
+                    .onDrop(of: [.teachshelfMaterial], isTargeted: nil) { store.acceptMaterialDrop($0, into: folder.id, grouping: true) }
+            }
+        }.font(.callout.weight(.medium)).frame(maxWidth: store.materialFolderID == nil ? nil : 190, alignment: .leading)
     }
 
     private func folderCoverRow(_ row: MaterialBrowserRow) -> some View {

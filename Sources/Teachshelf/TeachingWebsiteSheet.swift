@@ -32,17 +32,8 @@ struct TeachingWebsiteSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.triangle.2.circlepath.circle").font(.title2)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("教学网站").font(.title2.weight(.semibold))
-                    Text("南京大学 · 课件、作业与实验").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if working { Button(controller.reading ? "取消" : controller.checking ? "取消检查" : "取消更新") { controller.cancel() } }
-                Button("完成") { controller.suspend(); dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
-            }.padding(20)
+        SecondaryPanel(title: "教学网站", subtitle: "南京大学 · 课件、作业与实验", symbol: "globe", width: 1000, height: 660) {
+            VStack(spacing: 0) {
             TeachingSessionControls(session: controller.client.loginSession, restore: {
                 if let connection = loginConnection { controller.restoreLogin(connection) }
             }, retry: {
@@ -97,13 +88,14 @@ struct TeachingWebsiteSheet: View {
                     } else if let selected { resultsView(selected) }
                 }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Divider()
-            HStack(spacing: 9) {
-                if working { ProgressView().controlSize(.small) }
-                Text(controller.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                Spacer()
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 44)
-        }.frame(width: 1000, height: 660)
+            }
+        } actions: {
+            if working { ProgressView().controlSize(.small) }
+            Text(controller.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            Spacer()
+            if working { Button(controller.reading ? "取消" : controller.checking ? "取消检查" : "取消更新") { controller.cancel() } }
+            Button("完成") { controller.suspend(); dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+        }
             .interactiveDismissDisabled(working)
             .onDisappear { controller.suspend() }
             .onAppear {
@@ -174,7 +166,7 @@ struct TeachingWebsiteSheet: View {
             } else {
             HStack {
                 Text("绑定本地课程").font(.callout)
-                SolidChoiceMenu("绑定本地课程", selection: $targetCourseID,
+                ChoiceMenu("绑定本地课程", selection: $targetCourseID,
                     options: [ChoiceOption<UUID?>(value: nil, title: "选择课程")] + store.state.courses.filter { !$0.isArchived }.map {
                         ChoiceOption(value: Optional($0.id), title: [$0.name, $0.semester].filter { !$0.isEmpty }.joined(separator: " · "))
                     })
@@ -191,7 +183,7 @@ struct TeachingWebsiteSheet: View {
             Text("连接只添加网站来源，保留本地课程的名称、教师、颜色和课表。").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Text("网页时间使用").font(.callout)
-                SolidChoiceMenu("网页时间使用", selection: $timeZone, options: [ChoiceOption(value: "Asia/Shanghai", title: "北京时间（Asia/Shanghai）"), ChoiceOption(value: "UTC", title: "UTC")])
+                ChoiceMenu("网页时间使用", selection: $timeZone, options: [ChoiceOption(value: "Asia/Shanghai", title: "北京时间（Asia/Shanghai）"), ChoiceOption(value: "UTC", title: "UTC")])
             }
             HStack {
                 Toggle("课件", isOn: $includeMaterials)
@@ -251,15 +243,16 @@ struct TeachingWebsiteSheet: View {
                 Button("登录／查看来源") { controller.openCourse(connection.remoteCourseID) }.disabled(working)
                 Button { controller.check([connection], store: store) } label: { Label("检查更新", systemImage: "arrow.clockwise") }
                     .buttonStyle(.borderedProminent).disabled(working || controller.hasReview || store.state.courses.first { $0.id == connection.courseID }?.isArchived == true)
-                Menu {
-                    Toggle("同步课件", isOn: option(connection, \.includeMaterials))
-                    Toggle("同步作业", isOn: option(connection, \.includeAssignments))
-                    Toggle("同步实验", isOn: option(connection, \.includeExperiments))
-                    Toggle("包含历史作业", isOn: option(connection, \.includeHistory))
-                    Divider()
-                    Button("重新加入已忽略的条目") { store.perform { try store.repository.restoreIgnoredTeachingItems(connection.id) } }
-                    Button("断开连接…", role: .destructive) { disconnectID = connection.id }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 22).disabled(working || controller.hasReview)
+                ActionMenu(title: "连接设置", symbol: "ellipsis", items: [
+                    ActionMenuItem(title: "同步课件", checked: connection.includeMaterials) { option(connection, \.includeMaterials).wrappedValue.toggle() },
+                    ActionMenuItem(title: "同步作业", checked: connection.includeAssignments) { option(connection, \.includeAssignments).wrappedValue.toggle() },
+                    ActionMenuItem(title: "同步实验", checked: connection.includeExperiments) { option(connection, \.includeExperiments).wrappedValue.toggle() },
+                    ActionMenuItem(title: "包含历史作业", checked: connection.includeHistory) { option(connection, \.includeHistory).wrappedValue.toggle() },
+                    ActionMenuItem(title: "重新加入已忽略的条目", symbol: "arrow.uturn.backward", separatorBefore: true) {
+                        store.perform { try store.repository.restoreIgnoredTeachingItems(connection.id) }
+                    },
+                    ActionMenuItem(title: "断开连接…", symbol: "link", destructive: true) { disconnectID = connection.id }
+                ]).disabled(working || controller.hasReview)
             }
             if controller.showWeb { Button(controller.hasReview ? "返回更新清单" : "返回更新记录") { controller.showWeb = false }.buttonStyle(.plain).font(.caption).disabled(working) }
         }

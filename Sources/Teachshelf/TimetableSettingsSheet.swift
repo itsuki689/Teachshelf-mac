@@ -42,12 +42,7 @@ struct TimetableSettingsSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("学期与作息").font(.title2.weight(.semibold))
-                Text(term.name).foregroundStyle(.secondary)
-            }
-            Divider()
+        SecondaryPanel(title: "学期与作息", subtitle: term.name, symbol: "calendar.badge.clock", width: 550, height: 620) {
             ScrollView {
             VStack(alignment: .leading, spacing: 16) {
             Toggle("设置学期开始日期", isOn: $hasStartDate).tint(theme.controlAccent)
@@ -142,16 +137,14 @@ struct TimetableSettingsSheet: View {
                         .buttonStyle(.borderless).disabled((times.last?.section ?? 0) >= 30)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 }.padding(.trailing, 4)
-            }.padding(.trailing, 4)
+            }.padding(24)
             }
-            Divider()
-            HStack {
+        } actions: {
                 Button("移除此课表…", role: .destructive, action: remove)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存设置", action: save).appPrimaryButton().keyboardShortcut(.defaultAction)
-            }
-        }.padding(26).frame(width: 550, height: 620)
+        }
             .alert("无法保存设置", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("好") { error = nil }
             } message: { Text(error ?? "") }

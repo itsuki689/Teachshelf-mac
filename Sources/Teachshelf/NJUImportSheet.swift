@@ -16,33 +16,26 @@ struct NJUImportSheet: View {
     let onImported: (UUID) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "calendar.badge.plus").font(.title2).foregroundStyle(theme.ink)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("导入本科课表").font(.title2.weight(.semibold))
-                    Text(importer.schedule == nil ? "南京大学 · 读取课表" : "南京大学 · 核对并导入")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") { cancel() }.keyboardShortcut(.cancelAction).disabled(isImporting)
-            }.padding(22)
-            Divider()
-
+        SecondaryPanel(title: "导入本科课表", subtitle: importer.schedule == nil ? "南京大学 · 读取课表" : "南京大学 · 核对并导入",
+                       symbol: "calendar.badge.plus", width: 860, height: 620) {
             if let schedule = importer.schedule {
                 preview(schedule)
             } else {
                 sourceChooser
             }
 
-            Divider()
+        } actions: {
             VStack(alignment: .leading, spacing: 6) {
                 if let importError { Label(importError, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 Text(importer.status).foregroundStyle(.secondary)
-            }.font(.caption).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(.vertical, 13)
+            }.font(.caption).lineLimit(2)
+            Spacer()
+            Button("取消") { cancel() }.keyboardShortcut(.cancelAction).disabled(isImporting)
+            if let schedule = importer.schedule {
+                Button(isImporting ? "正在导入…" : "确认并导入") { confirm(schedule) }
+                    .appPrimaryButton().keyboardShortcut(.defaultAction).disabled(isImporting || store.isBusy)
+            }
         }
-        .frame(width: 860, height: 620)
         .interactiveDismissDisabled(isImporting)
         .onDisappear { importer.close() }
     }
@@ -104,7 +97,7 @@ struct NJUImportSheet: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func preview(_ schedule: UndergraduateSchedule) -> some View {
@@ -159,10 +152,8 @@ struct NJUImportSheet: View {
                 Text("导入后可设置第 1 周周一日期与节次作息。")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(isImporting ? "正在导入…" : "确认并导入") { confirm(schedule) }
-                    .appPrimaryButton().keyboardShortcut(.defaultAction).disabled(isImporting || store.isBusy)
             }
-        }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func chooseJSON() {

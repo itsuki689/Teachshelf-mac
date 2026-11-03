@@ -92,9 +92,9 @@ struct ScheduleCursorSettingsControl: View {
 
     private var refreshControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() })) {
-                ForEach(ScheduleCursorRefresh.allCases) { Text($0.title).tag($0) }
-            }.accessibilityIdentifier("schedule.cursor.refresh")
+            ChoiceMenu("更新时间", selection: Binding(get: { draft.refresh }, set: { applyHex(); draft.refresh = $0; save() }),
+                       options: ScheduleCursorRefresh.allCases.map { ChoiceOption(value: $0, title: $0.title) })
+                .accessibilityIdentifier("schedule.cursor.refresh")
             Text(draft.refresh == .everyMinute ? "启动时读取当前时间，此后每分钟更新；按北京时间显示。" : "固定显示本次启动时的时间，下次启动时更新。")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                 .fixedSize(horizontal: false, vertical: true)

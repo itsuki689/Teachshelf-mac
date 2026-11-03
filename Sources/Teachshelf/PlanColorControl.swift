@@ -13,11 +13,8 @@ struct PlanColorControl: View {
                 HStack {
                     ColorPicker("计划颜色", selection: Binding(get: { Color(hex: colorHex ?? inheritedHex) }, set: { colorHex = $0.hexString }), supportsOpacity: false)
                     Spacer()
-                    Menu("预设") {
-                        ForEach(ColorPalette.themes, id: \.hex) { choice in
-                            Button(choice.name) { colorHex = choice.hex }
-                        }
-                    }.fixedSize()
+                    ChoiceMenu("预设颜色", selection: Binding(get: { colorHex ?? inheritedHex }, set: { colorHex = $0 }),
+                               options: ColorPalette.themes.map { ChoiceOption(value: $0.hex, title: $0.name) }).iconOnly("paintpalette")
                     TextField("HEX", text: Binding(get: { colorHex ?? inheritedHex }, set: { colorHex = $0 }))
                         .font(.system(.body, design: .monospaced)).frame(width: 100).accessibilityLabel("计划颜色 HEX")
                 }

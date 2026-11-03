@@ -25,6 +25,7 @@ struct WorkspaceAppearanceToolbarItem: ToolbarContent {
 
 struct WorkspaceToolbarActions: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.controlActiveState) private var activeState
@@ -34,7 +35,6 @@ struct WorkspaceToolbarActions: View {
     @StateObject private var importFeedback = ToolbarActionFeedback()
     @ViewState private var createRotation: Double = 0
     @ViewState private var showingCreateMenu = false
-    @ViewState private var pendingCreateAction: (() -> Void)?
 
     private let diameter: CGFloat = 36
     private var actions: [ToolbarAction] { store.state.toolbarSettings.actions }
@@ -94,22 +94,18 @@ struct WorkspaceToolbarActions: View {
             .accessibilityIdentifier("workspace.create")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { toggleCreateMenu() }
-            .popover(isPresented: $showingCreateMenu, arrowEdge: .bottom) {
-                VStack(spacing: 2) {
-                    createMenuRow("新建课程…", symbol: "books.vertical") {
-                        guard store.beforeLeavingMaterial?() != false else { return }
-                        store.courseToEdit = nil; store.showingCourseEditor = true
-                    }
-                    createMenuRow("新建计划…", symbol: "calendar.badge.plus") { store.startToolbarPlan() }
-                }
-                .padding(6).frame(width: 212)
-                .background(Color(nsColor: .controlBackgroundColor))
-                .accessibilityElement(children: .contain).accessibilityLabel("新建")
-                .onDisappear {
-                    guard let action = pendingCreateAction else { return }
-                    pendingCreateAction = nil
-                    Task { @MainActor in await Task.yield(); action() }
-                }
+            .onKeyPress(.downArrow) { showingCreateMenu = true; return .handled }
+            .background {
+                SolidChoicePopup(isPresented: $showingCreateMenu, title: "新建", size: CGSize(width: 212, height: 76),
+                                 surface: .controlBackgroundColor,
+                                 content: ActionMenuList(items: [
+                                    ActionMenuItem(title: "新建课程…", symbol: "books.vertical") {
+                                        guard store.beforeLeavingMaterial?() != false else { return }
+                                        store.courseToEdit = nil; store.showingCourseEditor = true
+                                    },
+                                    ActionMenuItem(title: "新建计划…", symbol: "calendar.badge.plus") { store.startToolbarPlan() }
+                                 ]) { showingCreateMenu = false }
+                                    .environment(\.appTheme, theme).environment(\.colorScheme, colorScheme))
             }
         } else {
             Button { activate(action) } label: {
@@ -123,7 +119,6 @@ struct WorkspaceToolbarActions: View {
             .accessibilityIdentifier("workspace.\(action.rawValue)")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { activate(action) }
-            .disabled(action == .update && store.state.teachingConnections.isEmpty)
         }
     }
 
@@ -149,7 +144,7 @@ struct WorkspaceToolbarActions: View {
         if action != .importMaterials { importFeedback.cancel() }
         switch action {
         case .update:
-            guard !store.state.teachingConnections.isEmpty, !store.showingTeachingWebsite else { return }
+            guard !store.showingTeachingWebsite else { return }
             let repository = store.repository
             updateFeedback.start(reduceMotion: reduceMotion) {
                 store.presentToolbarTeachingUpdate(in: repository)
@@ -187,21 +182,9 @@ struct WorkspaceToolbarActions: View {
         showingCreateMenu.toggle()
     }
 
-    private func createMenuRow(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button {
-            pendingCreateAction = action
-            showingCreateMenu = false
-        } label: {
-            Label(title, systemImage: symbol)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).font(.system(size: 13))
-    }
-
     private func help(_ action: ToolbarAction) -> String {
         switch action {
-        case .update: return "检查所有已连接课程的网站更新"
+        case .update: return store.state.teachingConnections.isEmpty ? "连接教学网站" : "检查所有已连接课程的网站更新"
         case .settings: return store.navigation == .settings ? "关闭设置，返回上一页面" : "设置"
         case .importMaterials: return "导入文件或文件夹 · ⌘O"
         default: return action.title

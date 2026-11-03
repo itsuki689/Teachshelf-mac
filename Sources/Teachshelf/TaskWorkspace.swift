@@ -187,9 +187,8 @@ struct TaskWorkspace: View {
     }
 
     private var statusPicker: some View {
-        Picker("筛选", selection: $filter) {
-            ForEach(TaskWorkspaceFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.menu).frame(width: 120)
+        ChoiceMenu("筛选", selection: $filter,
+                   options: TaskWorkspaceFilter.allCases.map { ChoiceOption(value: $0, title: $0.rawValue) }).frame(width: 120)
     }
     private var searchField: some View {
         HStack(spacing: 6) {
@@ -338,11 +337,10 @@ struct PlanListSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             TaskWorkspace(courseID: courseID, pendingOnly: pendingOnly)
-            Divider()
-            HStack {
+            SecondaryPanelFooter {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-            }.padding(12)
-        }.frame(width: 900, height: 650)
+            }
+        }.secondaryPanelSize(width: 900, height: 650)
     }
 }

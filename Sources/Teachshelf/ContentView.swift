@@ -96,9 +96,8 @@ struct ContentView: View {
                 }
                 Spacer()
             }.padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 18)
-            ChoiceMenu("学期", selection: $store.semester, selectedTitle: store.semester) {
-                ForEach(store.semesters, id: \.self) { Text($0).tag($0) }
-            }.padding(.horizontal, 14).padding(.bottom, 12)
+            ChoiceMenu("学期", selection: $store.semester,
+                       options: store.semesters.map { ChoiceOption(value: $0, title: $0) }).padding(.horizontal, 14).padding(.bottom, 12)
             HStack(spacing: 2) {
                 libraryShortcut("全部资料", "tray.full", .all, hint: "全部资料 · \(store.state.materials.count) 份")
                 libraryShortcut("我的收藏", "star", .favorites, hint: "我的收藏 · \(store.state.materials.filter(\.isFavorite).count) 份")
@@ -115,7 +114,7 @@ struct ContentView: View {
             }.padding(.horizontal, 14)
             Divider().padding(.horizontal, 20).padding(.vertical, 12)
             HStack(spacing: 8) {
-                SolidChoiceMenu("课程状态", selection: $store.courseArchiveFilter,
+                ChoiceMenu("课程状态", selection: $store.courseArchiveFilter,
                                 options: ["当前课程", "已归档课程", "全部课程"].map { ChoiceOption(value: $0, title: $0) },
                                 compact: true)
                     .frame(maxWidth: .infinity)

@@ -69,13 +69,8 @@ struct ScheduleEditSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("调整课程安排").font(.title2.weight(.semibold))
-                Text(context.meeting.title).font(.headline).lineLimit(2)
-                Text(context.term.name).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Divider()
+        SecondaryPanel(title: "调整课程安排", subtitle: context.meeting.title + " · " + context.term.name,
+                       symbol: "calendar", width: 550, height: 620) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     scopeControl
@@ -89,11 +84,9 @@ struct ScheduleEditSheet: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         } else {
-                            Picker("上课日", selection: weekdayBinding) {
-                                ForEach(1...7, id: \.self) { day in
-                                    Text("星期\(["一", "二", "三", "四", "五", "六", "日"][day - 1])").tag(day)
-                                }
-                            }.pickerStyle(.menu)
+                            ChoiceMenu("上课日", selection: weekdayBinding, options: (1...7).map { day in
+                                ChoiceOption(value: day, title: "星期\(["一", "二", "三", "四", "五", "六", "日"][day - 1])")
+                            })
                         }
                         HStack(spacing: 20) {
                             Stepper("第 \(draft.startSection) 节开始", value: startBinding, in: 1...30)
@@ -109,21 +102,16 @@ struct ScheduleEditSheet: View {
                         }
                     }.disabled(!canEditScope)
                     if scope == .weekly { weekSelection.disabled(!canEditScope) }
-                }.padding(.trailing, 4).padding(.bottom, 4)
+                }.padding(24)
             }
-            Divider()
-            HStack(spacing: 12) {
+        } actions: {
                 Button(scope.removeTitle + "…", role: .destructive) { confirmingRemoval = true }
                     .disabled(!canEditScope || store.isBusy)
                 Spacer(minLength: 8)
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存调整", action: save).appPrimaryButton().keyboardShortcut(.defaultAction)
                     .disabled(!canSave || store.isBusy)
-            }
         }
-        .padding(24)
-        .frame(minWidth: 440, idealWidth: 550, maxWidth: 550,
-               minHeight: 460, idealHeight: 620, maxHeight: 620)
         .environment(\.calendar, calendar)
         .environment(\.timeZone, calendar.timeZone)
         .confirmationDialog(scope == .occurrence ? "移除这次课程？" : "移除此每周时段？",

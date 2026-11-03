@@ -18,26 +18,20 @@ struct CourseEditor: View {
         _color = State(initialValue: Color(hex: course?.colorHex ?? "#39786B"))
     }
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "books.vertical.fill").font(.title2).foregroundStyle(color)
-                Text(course == nil ? "新建课程" : "编辑课程").font(.title2.weight(.semibold))
-                Spacer()
-            }.padding(24)
+        SecondaryPanel(title: course == nil ? "新建课程" : "编辑课程", subtitle: "名称、学期与课程颜色", symbol: "books.vertical",
+                       width: 500, height: 400) {
             Form {
                 TextField("课程名称", text: $name)
                 TextField("学期", text: $semester, prompt: Text("例如：2026 秋季"))
                 TextField("教师", text: $teacher)
                 ColorPicker("课程颜色", selection: $color, supportsOpacity: false)
             }.formStyle(.grouped)
-            Divider()
-            HStack {
+        } actions: {
                 if course != nil { Button("删除课程…", role: .destructive, action: delete) }
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存", action: save).appPrimaryButton().keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }.padding(20)
-        }.frame(width: 460, height: 380)
+        }
             .dismissColorPanelAutomatically()
     }
     private func save() {
@@ -67,14 +61,9 @@ struct ImportSheet: View {
     @ViewState private var category = "课件"
     @ViewState private var copy = true
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Image(systemName: "square.and.arrow.down").font(.title).foregroundStyle(theme.ink)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("导入资料").font(.title2.weight(.semibold))
-                    Text("已选择 \(urls.count) 个文件或文件夹").foregroundStyle(.secondary)
-                }
-            }
+        SecondaryPanel(title: "导入资料", subtitle: "已选择 \(urls.count) 个文件或文件夹", symbol: "square.and.arrow.down",
+                       width: 500, height: 480) {
+            SecondaryPanelBody {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) { ForEach(urls, id: \.path) { url in Label(url.lastPathComponent, systemImage: url.hasDirectoryPath ? "folder" : "doc").font(.callout).lineLimit(1).help(url.path) } }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 110).padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
@@ -85,15 +74,8 @@ struct ImportSheet: View {
             HStack {
                 Text("类别").frame(width: 57, alignment: .trailing)
                 TextField("可输入自定义类别", text: $category)
-                Menu {
-                    ForEach(store.categories, id: \.self) { value in Button(value) { category = value } }
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 20)
-                .accessibilityLabel("选择已有类别")
+                ChoiceMenu("选择已有类别", selection: $category,
+                           options: store.categories.map { ChoiceOption(value: $0, title: $0) }).iconOnly("tag")
             }
             Picker("存储方式", selection: $copy) {
                 Text("复制到资料库").tag(true)
@@ -101,8 +83,8 @@ struct ImportSheet: View {
             }.pickerStyle(.radioGroup)
             Text(copy ? "原文件保留。副本按课程分文件夹保存，随资料库备份与迁移。" : "文件保持原位置。移动原文件后需要重新定位，外部文件需另行备份。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            HStack {
+            }
+        } actions: {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("导入") {
@@ -110,8 +92,7 @@ struct ImportSheet: View {
                     dismiss()
                     Task { await store.importMaterials(urls: urls, courseID: target, category: chosenCategory, copy: shouldCopy) }
                 }.appPrimaryButton().keyboardShortcut(.defaultAction).disabled(urls.isEmpty || category.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }.padding(26).frame(width: 490).onAppear { courseID = store.currentCourseID }
+        }.onAppear { courseID = store.currentCourseID }
     }
 }
 

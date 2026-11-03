@@ -126,25 +126,25 @@ struct MaterialFolderSheet: View {
         }.sorted { MaterialOrdering.compareNames($0.title, $1.title) == .orderedAscending }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Label(ids.isEmpty ? "新建文件夹" : "整理 \(ids.count) 份资料", systemImage: "folder.badge.plus").font(.title2.weight(.semibold))
+        SecondaryPanel(title: ids.isEmpty ? "新建文件夹" : "整理 \(ids.count) 份资料",
+                       subtitle: "选择文件夹及存放位置", symbol: "folder.badge.plus", width: 500, height: 380) {
+            SecondaryPanelBody {
             if !ids.isEmpty {
                 Picker("整理方式", selection: $creating) { Text("已有文件夹").tag(false); Text("新建文件夹").tag(true) }.pickerStyle(.segmented)
             }
             if creating { TextField("文件夹名称", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("文件夹名称") }
             VStack(alignment: .leading, spacing: 6) {
                 Text(creating ? "新建位置" : "目标文件夹").font(.caption).foregroundStyle(.secondary)
-                SolidChoiceMenu("目标文件夹", selection: $target, options: options)
+                ChoiceMenu("目标文件夹", selection: $target, options: options)
             }
             Text("文件夹对应资料库中的真实目录，移动库内资料会同步移动文件。").font(.caption).foregroundStyle(.secondary)
-            Divider()
-            HStack {
+            }
+        } actions: {
                 Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(creating ? (ids.isEmpty ? "新建" : "新建并移入") : "移入") { save() }
                     .appPrimaryButton().keyboardShortcut(.defaultAction)
                     .disabled(creating && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }.padding(26).frame(width: 420)
+        }
             .onAppear { store.materialFolderSheetCount += 1 }
             .onDisappear { store.materialFolderSheetCount = max(0, store.materialFolderSheetCount - 1) }
     }
@@ -173,8 +173,8 @@ struct MaterialFolderEditor: View {
         _customColor = State(initialValue: folder.colorHex != nil)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Label("编辑文件夹", systemImage: "folder.fill").font(.title2.weight(.semibold)).foregroundStyle(color)
+        SecondaryPanel(title: "编辑文件夹", subtitle: "名称与文件夹颜色", symbol: "folder", width: 500, height: 360) {
+            SecondaryPanelBody {
             TextField("文件夹名称", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("文件夹名称")
             ColorPicker("文件夹颜色", selection: Binding(get: { color }, set: { color = $0; customColor = true }), supportsOpacity: false)
             HStack(spacing: 10) {
@@ -186,14 +186,13 @@ struct MaterialFolderEditor: View {
                 }
             }
             Button("跟随课程颜色") { color = store.courseColor(folder.courseID); customColor = false }.buttonStyle(.plain).foregroundStyle(.secondary)
-            Divider()
-            HStack {
+            }
+        } actions: {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") { save() }.appPrimaryButton().keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }.padding(26).frame(width: 420).dismissColorPanelAutomatically()
+        }.dismissColorPanelAutomatically()
             .onAppear { store.editingFolderCounts[folder.id, default: 0] += 1 }
             .onDisappear {
                 let count = (store.editingFolderCounts[folder.id] ?? 1) - 1

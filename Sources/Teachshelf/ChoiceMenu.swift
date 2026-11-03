@@ -2,47 +2,6 @@ import SwiftUI
 import AppKit
 import TeachshelfCore
 
-/// A consistent dropdown surface, with native keyboard navigation and checked menu items.
-struct ChoiceMenu<Selection: Hashable, Options: View>: View {
-    let title: String
-    @Binding var selection: Selection
-    let selectedTitle: String
-    let compact: Bool
-    let options: () -> Options
-
-    init(_ title: String, selection: Binding<Selection>, selectedTitle: String, compact: Bool = false,
-         @ViewBuilder options: @escaping () -> Options) {
-        self.title = title; self._selection = selection; self.selectedTitle = selectedTitle
-        self.compact = compact; self.options = options
-    }
-
-    var body: some View {
-        Menu {
-            Picker(title, selection: $selection) { options() }.pickerStyle(.inline)
-        } label: {
-            HStack(spacing: 8) {
-                Text(selectedTitle).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-            }
-            .font(.system(size: compact ? 12 : 13))
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: compact ? 28 : 32)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary, lineWidth: 1) }
-            .contentShape(RoundedRectangle(cornerRadius: 7))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityValue(selectedTitle)
-        .help("\(title)：\(selectedTitle)")
-    }
-}
-
 struct CourseMenu: View {
     @Binding var selection: UUID?
     let courses: [Course]
@@ -50,7 +9,7 @@ struct CourseMenu: View {
     var title = "课程"
 
     var body: some View {
-        SolidChoiceMenu(title, selection: $selection, options:
+        ChoiceMenu(title, selection: $selection, options:
             [ChoiceOption(value: nil as UUID?, title: emptyTitle)] + courses.map {
                 ChoiceOption(value: Optional($0.id), title: $0.name + ($0.isArchived ? "（已归档）" : ""))
             })
@@ -63,12 +22,14 @@ struct ChoiceOption<Value: Hashable>: Identifiable {
     var id: Value { value }
 }
 
-/// Course selectors use an opaque surface for both the control and its expanded list.
-struct SolidChoiceMenu<Value: Hashable>: View {
+/// Shared opaque dropdown with checked choices, hover feedback and keyboard navigation.
+struct ChoiceMenu<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [ChoiceOption<Value>]
     let compact: Bool
+    var symbol: String?
+    var isActive = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var theme
@@ -82,25 +43,34 @@ struct SolidChoiceMenu<Value: Hashable>: View {
         self.compact = compact
     }
 
+    func iconOnly(_ symbol: String, active: Bool = false) -> Self {
+        var copy = self
+        copy.symbol = symbol
+        copy.isActive = active
+        return copy
+    }
+
     private var selectedTitle: String { options.first { $0.value == selection }?.title ?? title }
-    private var surface: Color { Color(hex: colorScheme == .dark ? "#292B2D" : "#F5F5F5") }
+    private var surface: Color { Color(nsColor: .controlBackgroundColor) }
 
     var body: some View {
         Button { isPresented.toggle() } label: {
             HStack(spacing: 8) {
-                Text(selectedTitle).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 15))
+                        .foregroundStyle(isActive ? theme.ink : Color.primary)
+                } else {
+                    Text(selectedTitle).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }
             .font(.system(size: compact ? 12 : 13))
-            .foregroundStyle(.primary)
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: compact ? 28 : 32)
-            .background(surface, in: RoundedRectangle(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary, lineWidth: 1).allowsHitTesting(false) }
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .frame(maxWidth: symbol == nil ? .infinity : nil, minHeight: compact ? 28 : 32)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WorkspaceControlStyle())
         .disabled(options.isEmpty)
         .background {
             GeometryReader { geometry in
@@ -145,6 +115,7 @@ private struct SolidChoiceList<Value: Hashable>: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(theme.ink)
                                     .opacity(selection == option.value ? 1 : 0)
                                     .frame(width: 12)
                                 Text(option.title).lineLimit(1).truncationMode(.tail)
@@ -168,7 +139,7 @@ private struct SolidChoiceList<Value: Hashable>: View {
                 }
                 .padding(6)
             }
-            .frame(height: min(CGFloat(options.count) * 32 + 10, 330))
+            .frame(maxHeight: .infinity)
             .onChange(of: highlighted) { _, index in
                 if options.indices.contains(index) { proxy.scrollTo(options[index].id) }
             }
@@ -202,7 +173,7 @@ private struct SolidChoiceList<Value: Hashable>: View {
 }
 
 /// Give the choice window its own responder instead of the sidebar's arrow handler.
-private struct ChoiceListKeyboardTarget: NSViewRepresentable {
+struct ChoiceListKeyboardTarget: NSViewRepresentable {
     let handleKey: (NSEvent) -> Bool
 
     func makeNSView(context: Context) -> ChoiceKeyView {

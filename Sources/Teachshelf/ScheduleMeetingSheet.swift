@@ -25,12 +25,7 @@ struct ScheduleMeetingSheet: View {
     private var courseID: UUID? { store.state.courses.first { $0.id == meeting.courseID }?.id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(meeting.title).font(.title2.weight(.semibold)).lineLimit(3).textSelection(.enabled)
-                Spacer(minLength: 8)
-                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("关闭课程信息")
-            }
+        SecondaryPanel(title: meeting.title, subtitle: context.term.name, symbol: "calendar", width: 550, height: 560) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(context.term.name).font(.callout).foregroundStyle(.secondary)
@@ -73,10 +68,9 @@ struct ScheduleMeetingSheet: View {
                             Button("本次停课") { cancel(on: date) }.buttonStyle(.bordered).disabled(store.isBusy)
                         }
                     }
-                }
+                }.padding(24)
             }
-            Divider()
-            HStack(spacing: 12) {
+        } actions: {
                 if let courseID {
                     Button("查看课程资料") { dismiss(); store.navigate(to: .course(courseID)) }
                 }
@@ -87,9 +81,9 @@ struct ScheduleMeetingSheet: View {
                         panel = .task(StudyTask(title: "", kind: "作业", courseID: courseID, startsAt: context.date ?? context.selectedDate,
                                                hasExecutionTime: false, completionRequired: true))
                     }.appPrimaryButton()
-                } else { Button("完成") { dismiss() } }
-            }
-        }.padding(26).frame(width: 530, height: 500)
+                }
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
             .sheet(item: $panel) { item in
                 Group {
                     switch item {
@@ -129,13 +123,12 @@ private struct MeetingPlanColorEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("计划颜色").font(.title2.weight(.semibold))
-            Text("应用于这个上课时段的所有周次及临时调整。其他上课时段保留自己的颜色。")
-                .font(.callout).foregroundStyle(.secondary)
+        SecondaryPanel(title: "计划颜色", subtitle: "应用于这个上课时段的所有周次及临时调整。其他上课时段保留自己的颜色。",
+                       symbol: "paintpalette", width: 500, height: 320) {
+            SecondaryPanelBody {
             PlanColorControl(colorHex: $colorHex, inheritedHex: store.state.courses.first { $0.id == context.meeting.courseID }?.colorHex ?? store.effectiveAccentHex)
-            Divider()
-            HStack {
+            }
+        } actions: {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存颜色") {
@@ -143,8 +136,7 @@ private struct MeetingPlanColorEditor: View {
                         try $0.setTimetableMeetingColor(termID: context.term.id, meetingID: context.meeting.id, hex: colorHex)
                     }) { dismiss() }
                 }.appPrimaryButton().disabled(colorHex.map { RGBColor(hex: $0) == nil } ?? false)
-            }
-        }.padding(24).frame(width: 450)
+        }
             .dismissColorPanelAutomatically()
             .onAppear {
                 let term = store.state.timetableTerms.first { $0.id == context.term.id }

@@ -81,8 +81,9 @@ struct TaskEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        SecondaryPanel(title: isNew ? "新建计划" : focusDeadline ? "编辑截止安排" : "编辑计划",
+                       subtitle: interactionHint, symbol: focusDeadline ? "flag" : "calendar.badge.plus",
+                       width: 650, height: compact ? 620 : 760) {
             Form {
                 if occurrence != nil && originalPlan.repeatRule != nil {
                     Section("修改范围") {
@@ -112,10 +113,9 @@ struct TaskEditor: View {
             }
             .formStyle(.grouped)
             .disabled(draft.isArchived)
-            Divider()
+        } actions: {
             footer
         }
-        .frame(width: 650, height: compact ? 620 : 760)
         .environment(\.calendar, calendar)
         .environment(\.timeZone, calendar.timeZone)
         .dismissColorPanelAutomatically()
@@ -145,24 +145,16 @@ struct TaskEditor: View {
         }
     }
 
-    private var header: some View {
-        SecondaryPanelHeader(title: isNew ? "新建计划" : focusDeadline ? "编辑截止安排" : "编辑计划",
-                             subtitle: interactionHint, symbol: focusDeadline ? "flag" : "calendar.badge.plus")
-    }
-
     private var contentSection: some View {
         Section("计划内容") {
             TextField("名称", text: $draft.title, prompt: Text("想安排什么？"))
             HStack {
                 TextField("类型", text: $draft.kind, prompt: Text("可以自定义"))
-                Menu("常用类型") {
-                    ForEach(["课程", "考试", "自主规划", "志愿活动", "作业", "阅读", "复习", "空", "其他"], id: \.self) { kind in
-                        Button(kind) {
-                            draft.kind = kind
-                            if isNew { draft.completionRequired = ["作业", "阅读", "复习"].contains(kind) }
-                        }
-                    }
-                }.fixedSize()
+                ChoiceMenu("常用类型", selection: Binding(get: { draft.kind }, set: { kind in
+                    draft.kind = kind
+                    if isNew { draft.completionRequired = ["作业", "阅读", "复习"].contains(kind) }
+                }), options: ["课程", "考试", "自主规划", "志愿活动", "作业", "阅读", "复习", "空", "其他"].map { ChoiceOption(value: $0, title: $0) })
+                    .iconOnly("tag")
             }
             TextField("地点", text: $draft.location, prompt: Text("教室、活动地点或线上地址"))
             LabeledContent("关联课程") {
@@ -221,11 +213,9 @@ struct TaskEditor: View {
             if repeats {
                 HStack {
                     Stepper("每 \(repeatInterval)", value: $repeatInterval, in: 1...99).frame(maxWidth: 160)
-                    Picker("频率", selection: $repeatFrequency) {
-                        Text("天").tag(PlanRepeatFrequency.daily)
-                        Text("周").tag(PlanRepeatFrequency.weekly)
-                        Text("月").tag(PlanRepeatFrequency.monthly)
-                    }.labelsHidden()
+                    ChoiceMenu("频率", selection: $repeatFrequency, options: [
+                        ChoiceOption(value: .daily, title: "天"), ChoiceOption(value: .weekly, title: "周"), ChoiceOption(value: .monthly, title: "月")
+                    ])
                 }.disabled(isSingleOccurrence)
                 Toggle("设置重复结束日期", isOn: $repeatHasEnd).disabled(isSingleOccurrence)
                 if repeatHasEnd {
@@ -296,12 +286,12 @@ struct TaskEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
             Button(isNew ? "创建计划" : "保存") { save() }
                 .appPrimaryButton()
                 .disabled(!hasValidTitle || validationMessage != nil || store.isBusy || draft.isArchived)
                 .keyboardShortcut(.defaultAction)
-        }.padding(20)
+        }
     }
 
     private func save() {

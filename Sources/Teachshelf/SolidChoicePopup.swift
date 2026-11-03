@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// A small child window keeps course choices opaque, including their edges and shadow.
+/// A child window keeps dropdown choices opaque and inside the presenting window.
 struct SolidChoicePopup<Content: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let title: String
@@ -38,6 +38,7 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
         private var hosting: NSHostingView<Content>?
         private var mouseMonitor: Any?
         private var inactiveObserver: NSObjectProtocol?
+        private var windowObservers: [NSObjectProtocol] = []
         private weak var anchor: NSView?
 
         func show(from anchor: NSView, title: String, size: CGSize, surface: NSColor, content: Content) {
@@ -84,6 +85,9 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
                 // The trigger's second click closes the list without immediately reopening it.
                 return clickedAnchor ? nil : event
             }
+            for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.willCloseNotification] {
+                windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in self?.dismiss() })
+            }
             inactiveObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
                                                                       object: nil, queue: .main) { [weak self] _ in
                 self?.dismiss()
@@ -94,10 +98,8 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             guard let parent = anchor.window else { return }
             let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
             let screen = parent.screen?.visibleFrame ?? rect.insetBy(dx: -size.width, dy: -size.height)
-            let x = min(max(rect.minX, screen.minX + 6), screen.maxX - size.width - 6)
-            let below = rect.minY - size.height - 5
-            let y = below >= screen.minY + 6 ? below : min(rect.maxY + 5, screen.maxY - size.height - 6)
-            panel.setFrame(CGRect(origin: CGPoint(x: x, y: y), size: size), display: true)
+            let bounds = parent.convertToScreen(parent.contentLayoutRect).intersection(screen)
+            panel.setFrame(ChoicePopupPlacement.frame(anchor: rect, preferred: size, bounds: bounds), display: true)
         }
 
         private func dismiss() {
@@ -106,6 +108,8 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
         }
 
         func close() {
+            windowObservers.forEach(NotificationCenter.default.removeObserver)
+            windowObservers = []
             if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
             mouseMonitor = nil
             if let inactiveObserver { NotificationCenter.default.removeObserver(inactiveObserver) }
@@ -119,5 +123,17 @@ struct SolidChoicePopup<Content: View>: NSViewRepresentable {
             panel = nil
             anchor = nil
         }
+    }
+}
+
+/// AppKit coordinates grow upwards. Prefer below, flip above, then clamp to the window.
+enum ChoicePopupPlacement {
+    static func frame(anchor: CGRect, preferred: CGSize, bounds: CGRect) -> CGRect {
+        let safe = bounds.insetBy(dx: 6, dy: 6)
+        let size = CGSize(width: min(preferred.width, max(1, safe.width)), height: min(preferred.height, max(1, safe.height)))
+        let x = min(max(anchor.minX, safe.minX), safe.maxX - size.width)
+        let below = anchor.minY - size.height - 5
+        let y = below >= safe.minY ? below : min(anchor.maxY + 5, safe.maxY - size.height)
+        return CGRect(x: x, y: max(safe.minY, y), width: size.width, height: size.height)
     }
 }

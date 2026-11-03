@@ -5,7 +5,7 @@ import TeachshelfCore
 
 @MainActor @Suite(.serialized) struct ToolbarTeachingUpdateTests {
     private enum Blocker: String, CaseIterable {
-        case busy, noConnections, courseEditor, importSheet, planEditor, websiteSheet, replacedRepository
+        case busy, courseEditor, importSheet, planEditor, websiteSheet, replacedRepository
     }
 
     @Test func anAllowedRequestOnlyOpensGlobalReviewAndRepeatedPresentationIsRejected() throws {
@@ -95,10 +95,23 @@ import TeachshelfCore
         }
     }
 
+    @Test func theToolbarOpensFirstConnectionSetupWhenNoCoursesAreConnected() throws {
+        let (store, repository, connection, root) = try setup()
+        defer { store.beforeLeavingMaterial = nil; try? FileManager.default.removeItem(at: root) }
+        store.state.teachingConnections = []
+        store.navigation = .course(connection.courseID)
+        let before = store.state
+        #expect(store.presentToolbarTeachingUpdate(in: repository))
+        #expect(store.showingTeachingWebsite)
+        #expect(!store.teachingUpdateAll)
+        #expect(store.teachingConnectionToOpen == nil)
+        #expect(store.currentCourseID == connection.courseID)
+        #expect(store.state == before)
+    }
+
     private func apply(_ blocker: Blocker, to store: AppStore, replacement: LibraryRepository) {
         switch blocker {
         case .busy: store.isBusy = true
-        case .noConnections: store.state.teachingConnections = []
         case .courseEditor: store.showingCourseEditor = true
         case .importSheet: store.showingImport = true
         case .planEditor: store.toolbarPlanDraft = ToolbarPlanDraft(task: StudyTask(title: "编辑计划"))

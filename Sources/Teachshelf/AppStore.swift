@@ -85,14 +85,14 @@ private struct PlanUndo {
         guard canPresentToolbarTeachingUpdate(in: expected), beforeLeavingMaterial?() != false else { return false }
         // A save confirmation runs a nested event loop; its original eligibility may have changed.
         guard canPresentToolbarTeachingUpdate(in: expected) else { return false }
-        teachingUpdateAll = true
+        teachingUpdateAll = !state.teachingConnections.isEmpty
         teachingConnectionToOpen = nil
         showingTeachingWebsite = true
         return true
     }
 
     private func canPresentToolbarTeachingUpdate(in expected: LibraryRepository) -> Bool {
-        guard repository === expected, !isBusy, !state.teachingConnections.isEmpty,
+        guard repository === expected, !isBusy,
               !showingCourseEditor, !showingImport, !showingTeachingWebsite,
               toolbarPlanDraft == nil, importPanel == nil else { return false }
         let parent = NSApp.keyWindow ?? NSApp.mainWindow
