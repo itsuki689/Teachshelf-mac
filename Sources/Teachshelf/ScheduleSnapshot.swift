@@ -2,23 +2,39 @@ import AppKit
 import SwiftUI
 import TeachshelfCore
 
-/// Capture the displayed week canvas directly, keeping its current filters,
-/// layout and appearance without requiring screen-recording permission.
+/// Render the displayed week at its current size, without transient selection or
+/// editing decorations. The live view and selection are never changed.
 @MainActor final class ScheduleSnapshot: ObservableObject {
     weak var canvas: NSView?
 
     @discardableResult
-    func copy(to pasteboard: NSPasteboard = .general) throws -> CGSize {
-        guard let canvas, let root = canvas.window?.contentView else {
+    func copy(store: AppStore, selection: ScheduleSelection, theme: AppTheme,
+              at date: Date = Date(), to pasteboard: NSPasteboard = .general) throws -> CGSize {
+        guard let canvas, let window = canvas.window, let root = window.contentView else {
             throw LibraryError.invalidInput("课表尚未显示，请切换到周视图后重试。")
         }
         root.layoutSubtreeIfNeeded()
         let rect = canvas.convert(canvas.bounds, to: root)
-        guard rect.width > 1, rect.height > 1, root.bounds.contains(rect),
-              let bitmap = root.bitmapImageRepForCachingDisplay(in: rect) else {
+        guard rect.width > 1, rect.height > 1, root.bounds.contains(rect) else {
             throw LibraryError.invalidInput("暂时无法拍摄课表，请稍后重试。")
         }
-        root.cacheDisplay(in: rect, to: bitmap)
+        let photo = ScheduleWeekView(selection: selection, adjusting: .constant(false),
+            onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, snapshotDate: date)
+            .frame(width: rect.width, height: rect.height)
+            .background(Color(nsColor: .textBackgroundColor))
+            .environmentObject(store)
+            .environment(\.appTheme, theme)
+            .environment(\.colorScheme, theme.isDark ? .dark : .light)
+            .environment(\.calendar, TimetableTerm.academicCalendar)
+            .environment(\.timeZone, TimetableTerm.academicCalendar.timeZone)
+        let renderer = ImageRenderer(content: photo)
+        renderer.proposedSize = ProposedViewSize(rect.size)
+        renderer.scale = window.backingScaleFactor
+        renderer.isOpaque = true
+        var rendered: CGImage?
+        window.effectiveAppearance.performAsCurrentDrawingAppearance { rendered = renderer.cgImage }
+        guard let rendered else { throw LibraryError.invalidInput("无法生成课表图片，请重试。") }
+        let bitmap = NSBitmapImageRep(cgImage: rendered)
         guard let png = bitmap.representation(using: .png, properties: [:]) else {
             throw LibraryError.invalidInput("无法生成课表图片，请重试。")
         }

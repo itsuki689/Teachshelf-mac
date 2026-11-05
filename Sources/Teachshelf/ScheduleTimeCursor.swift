@@ -76,19 +76,28 @@ struct ScheduleWeekTimeCursor: View {
     let days: [Date]
     let metrics: ScheduleWeekMetrics
     let timeline: ScheduleWeekTimeline
+    var snapshotDate: Date?
 
     var body: some View {
         if settings.style != .hidden {
-            ScheduleTimeReading(refresh: settings.refresh, launchedAt: launchedAt) { now in
-                if let index = ScheduleCursorTime.dayIndex(for: now, days: days) {
-                    ScheduleTimeCursor(settings: settings, date: now)
-                        .frame(width: max(0, metrics.columnWidth - 8))
-                        .offset(x: metrics.labelWidth + CGFloat(index) * metrics.columnWidth + 4,
-                                y: timeline.y(for: ScheduleCursorTime.minute(of: now)) - 12)
+            Group {
+                if let snapshotDate {
+                    cursor(at: ScheduleCursorTime.sample(at: snapshotDate, launchedAt: launchedAt, refresh: settings.refresh))
+                } else {
+                    ScheduleTimeReading(refresh: settings.refresh, launchedAt: launchedAt) { now in cursor(at: now) }
                 }
             }
             .frame(width: metrics.labelWidth + metrics.columnWidth * 7, height: timeline.height, alignment: .topLeading)
             .clipped().allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private func cursor(at now: Date) -> some View {
+        if let index = ScheduleCursorTime.dayIndex(for: now, days: days) {
+            ScheduleTimeCursor(settings: settings, date: now)
+                .frame(width: max(0, metrics.columnWidth - 8))
+                .offset(x: metrics.labelWidth + CGFloat(index) * metrics.columnWidth + 4,
+                        y: timeline.y(for: ScheduleCursorTime.minute(of: now)) - 12)
         }
     }
 }

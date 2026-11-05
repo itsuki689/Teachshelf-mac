@@ -237,7 +237,7 @@ private struct ScheduleContent: View {
     private func copyWeek() {
         guard selection.mode == .week else { return }
         do {
-            try snapshot.copy()
+            try snapshot.copy(store: store, selection: selection, theme: theme)
             store.status = "当前周课表已复制为 PNG，可直接粘贴"
         } catch { store.report(error) }
     }

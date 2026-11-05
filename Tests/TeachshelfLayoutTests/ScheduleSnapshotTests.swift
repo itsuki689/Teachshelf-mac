@@ -15,6 +15,10 @@ import TeachshelfCore
             sectionTimes: UndergraduateTimetableDefaults.sectionTimes,
             meetings: [TimetableMeeting(title: "周一课程", weeks: [1], weekday: 1, startSection: 1, sectionCount: 2),
                        TimetableMeeting(title: "周日第11节", weeks: [1], weekday: 7, startSection: 11, sectionCount: 1)]))
+        let tuesday = monday.addingTimeInterval(24 * 3600)
+        let activity = StudyTask(title: "体测", startsAt: tuesday.addingTimeInterval(10 * 3600), isAllDay: false,
+            endsAt: tuesday.addingTimeInterval(12 * 3600), location: "方肇周体育馆二楼羽毛球场", colorHex: "#9A79CC")
+        try repository.saveTask(activity)
         let store = AppStore(repository: repository, remembersLocation: false)
         let selection = ScheduleSelection(selectedDate: monday)
         selection.reconcile(store.state)
@@ -46,7 +50,7 @@ import TeachshelfCore
             window.orderFront(nil)
             try await Task.sleep(for: .milliseconds(180))
             pasteboard.setString("previous clipboard", forType: .string)
-            let pixels = try snapshot.copy(to: pasteboard)
+            let pixels = try snapshot.copy(store: store, selection: selection, theme: AppTheme(hex: "#3B72B8", dark: scheme == .dark), at: monday, to: pasteboard)
             let png = try #require(pasteboard.data(forType: .png))
             #expect(png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
             #expect(pasteboard.string(forType: .string) == nil)
@@ -64,6 +68,27 @@ import TeachshelfCore
                 }
             }
             #expect(nonBackgroundPixels > 50) // The course cards are rendered, not a blank background.
+            // Selection decorations must not leak into the photo. Rendering must not
+            // clear the real selection or an in-progress time preview either.
+            selection.setDate(tuesday)
+            // Changing the real date intentionally cancels a drag; let that UI update settle.
+            try await Task.sleep(for: .milliseconds(100))
+            selection.selectedEventID = try #require(ScheduleData.planEvents(on: tuesday, in: store.state, selection: selection)
+                .first(where: { $0.planOccurrence?.task.id == activity.id })?.id)
+            let selectedID = selection.selectedEventID
+            selection.timePreview = PlanTimeRange(start: 600, end: 720)
+            let preview = selection.timePreview
+            try snapshot.copy(store: store, selection: selection, theme: AppTheme(hex: "#3B72B8", dark: scheme == .dark), at: monday, to: pasteboard)
+            #expect(pasteboard.data(forType: .png) == png)
+            #expect(selection.selectedDate == tuesday)
+            #expect(selection.selectedEventID == selectedID)
+            #expect(selection.timePreview == preview)
+            // Export still follows the user's content filters.
+            selection.showsTasks = false
+            try snapshot.copy(store: store, selection: selection, theme: AppTheme(hex: "#3B72B8", dark: scheme == .dark), at: monday, to: pasteboard)
+            #expect(pasteboard.data(forType: .png) != png)
+            selection.showsTasks = true
+            selection.setDate(monday)
             if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"] {
                 try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("week-\(scheme).png"))
             }
@@ -73,15 +98,20 @@ import TeachshelfCore
     }
 
     @Test func unavailableCanvasKeepsThePreviousClipboard() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-unavailable-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = AppStore(repository: try LibraryRepository(root: path), remembersLocation: false)
+        let selection = ScheduleSelection()
+        let theme = AppTheme(hex: "#3B72B8", dark: false)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         pasteboard.setString("keep", forType: .string)
         let count = pasteboard.changeCount
         let snapshot = ScheduleSnapshot()
-        #expect(throws: LibraryError.self) { try snapshot.copy(to: pasteboard) }
+        #expect(throws: LibraryError.self) { try snapshot.copy(store: store, selection: selection, theme: theme, to: pasteboard) }
         let detached = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 600))
         snapshot.canvas = detached
-        #expect(throws: LibraryError.self) { try snapshot.copy(to: pasteboard) }
+        #expect(throws: LibraryError.self) { try snapshot.copy(store: store, selection: selection, theme: theme, to: pasteboard) }
         #expect(pasteboard.changeCount == count)
         #expect(pasteboard.string(forType: .string) == "keep")
     }

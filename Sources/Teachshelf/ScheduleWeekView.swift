@@ -14,6 +14,8 @@ struct ScheduleWeekView: View {
     let onMeeting: (ScheduleMeetingContext) -> Void
     let onPlan: (PlanOccurrence) -> Void
     let onCreate: (Date, Date) -> Void
+    /// A separate, noninteractive rendering keeps exported photos independent of selection.
+    var snapshotDate: Date?
     @ViewState private var drag: WeekPlanDrag?
     @ViewState private var resize: WeekPlanResize?
     @ViewState private var creation: WeekCreation?
@@ -31,21 +33,29 @@ struct ScheduleWeekView: View {
     private var sectionTimes: [TimetableSectionTime] { term?.sectionTimes ?? [] }
 
     var body: some View {
+        if snapshotDate != nil { canvas }
+        else { interactiveCanvas }
+    }
+
+    private var canvas: some View {
         GeometryReader { geometry in
             let metrics = ScheduleWeekMetrics(viewport: geometry.size, sectionCount: sections)
             let timeline = ScheduleWeekTimeline(height: metrics.rowHeight * CGFloat(sections),
                                                 sectionCount: sections, times: sectionTimes,
                                                 outerHoursExtraHeight: metrics.outerHoursExtraHeight)
             VStack(spacing: 0) {
-                TimelineView(.periodic(from: Date(), by: 60)) { context in
-                    weekdayHeader(metrics, now: context.date)
+                if let snapshotDate { weekdayHeader(metrics, now: snapshotDate) }
+                else {
+                    TimelineView(.periodic(from: Date(), by: 60)) { context in
+                        weekdayHeader(metrics, now: context.date)
+                    }
                 }
                 ZStack(alignment: .topLeading) {
                     timeCanvas(metrics, timeline: timeline)
                     dragPreview
                     if !isUndated {
                         ScheduleWeekTimeCursor(settings: store.state.scheduleCursor, launchedAt: store.scheduleLaunchedAt,
-                                               days: days, metrics: metrics, timeline: timeline)
+                                               days: days, metrics: metrics, timeline: timeline, snapshotDate: snapshotDate)
                     }
                 }
                 .coordinateSpace(name: "ScheduleWeekCanvas")
@@ -54,6 +64,10 @@ struct ScheduleWeekView: View {
             .padding(.vertical, metrics.verticalInset)
         }
         .clipped()
+    }
+
+    private var interactiveCanvas: some View {
+        canvas
         .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset in
             guard selection.mode == .week else { return }
             selection.shift(offset, in: store.state)
@@ -92,7 +106,7 @@ struct ScheduleWeekView: View {
                 .frame(width: metrics.sectionColumnWidth, height: metrics.headerHeight)
             ForEach(0..<7, id: \.self) { index in
                 let date = dayDate(index)
-                let selected = date.map { calendar.isDate($0, inSameDayAs: selection.selectedDate) } ?? false
+                let selected = snapshotDate == nil && (date.map { calendar.isDate($0, inSameDayAs: selection.selectedDate) } ?? false)
                 let isToday = date.map { calendar.isDate($0, inSameDayAs: now) } ?? false
                 let events = date.map { bandEvents(on: $0) } ?? []
                 VStack(spacing: 4) {
@@ -191,7 +205,7 @@ struct ScheduleWeekView: View {
                 }
             }
             ForEach(0..<7, id: \.self) { index in
-                if let date = dayDate(index), calendar.isDate(date, inSameDayAs: selection.selectedDate) {
+                if snapshotDate == nil, let date = dayDate(index), calendar.isDate(date, inSameDayAs: selection.selectedDate) {
                     Rectangle().fill(Color.gray.opacity(theme.isDark ? 0.22 : 0.12))
                         .frame(width: metrics.columnWidth, height: timeline.height)
                         .offset(x: metrics.labelWidth + CGFloat(index) * metrics.columnWidth)
@@ -265,7 +279,7 @@ struct ScheduleWeekView: View {
         let rect = metrics.eventRect(dayIndex: index, lane: lane.lane, laneCount: lane.laneCount,
                                      top: vertical.minY, height: vertical.height)
         let selectable = ScheduleEventEditing.canSelect(event, fixedEditing: adjusting)
-        let selected = selectable && selection.selectedEventID == event.id
+        let selected = snapshotDate == nil && selectable && selection.selectedEventID == event.id
         let hint = selectable
             ? "单击选中，双击编辑" + (canDrag(event) ? " · 拖动调整，上下边缘改变时间" : " · 请在详情中调整时间")
             : "双击查看详情 · 开启编辑固定计划后可选中和调整"
@@ -341,25 +355,9 @@ struct ScheduleWeekView: View {
     }
 
     private func cardContent(_ event: PlanDisplayEvent, size: CGSize) -> some View {
-        let color = eventColor(event)
-        let compact = size.height < 24
-        let verticalInset: CGFloat = compact ? 0 : 5
-        let showsDetails = size.height >= 48
-        let titleLines = max(1, min(4, Int((size.height - verticalInset * 2 - (showsDetails ? 16 : 0)) / 16)))
-        return VStack(alignment: .leading, spacing: 2) {
-            if size.height >= 12 {
-                Text(event.title).font(.system(size: compact ? 10 : (size.width < 46 ? 11 : 13), weight: .semibold))
-                    .lineLimit(titleLines).strikethrough(event.isCompleted)
-            }
-            if showsDetails {
-                Text(event.location.isEmpty ? event.timeLabel : event.location)
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 5).padding(.vertical, verticalInset)
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .modifier(WeekCardSurface(color: color, isCourse: event.planOccurrence == nil, isDark: theme.isDark))
+        ScheduleWeekCardText(title: event.title, detail: event.location.isEmpty ? event.timeLabel : event.location,
+                             isCompleted: event.isCompleted, size: size)
+            .modifier(WeekCardSurface(color: eventColor(event), isCourse: event.planOccurrence == nil, isDark: theme.isDark))
     }
 
     @ViewBuilder private func virtualCourses(_ term: TimetableTerm, metrics: ScheduleWeekMetrics, timeline: ScheduleWeekTimeline) -> some View {
