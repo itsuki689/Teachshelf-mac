@@ -54,6 +54,10 @@ struct ScheduleWeekView: View {
             .padding(.vertical, metrics.verticalInset)
         }
         .clipped()
+        .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset in
+            guard selection.mode == .week else { return }
+            selection.shift(offset, in: store.state)
+        })
         .focusable().focusEffectDisabled().focused($keyboardFocused)
         .onKeyPress(phases: [.down, .repeat], action: handleKey)
         .onExitCommand {
