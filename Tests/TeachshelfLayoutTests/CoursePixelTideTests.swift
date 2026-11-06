@@ -27,18 +27,36 @@ struct CoursePixelTideTests {
         #expect(resumed.animationInterval != nil)
     }
 
-    @Test func hoverStillStopsAndQuickCourseSwitchesRetractFromTheirActualProgress() throws {
+    @Test func hoverCompletionSharesTheSelectedEffectSetting() throws {
         let hover = CoursePixelTide(phase: .hover, startedAt: start)
         let filledAt = start.addingTimeInterval(try #require(hover.finishAfter))
-        let settled = hover.settled(at: filledAt)
-        #expect(settled.animationInterval == nil)
-        #expect(settled.elapsed(at: filledAt.addingTimeInterval(60)) == settled.elapsed(at: filledAt))
+        for enabled in [true, false] {
+            let hovered = hover.finished(at: filledAt, selected: false, hovered: true, breathing: enabled)
+            let selected = hover.finished(at: filledAt, selected: true, hovered: false, breathing: enabled)
+            #expect(hovered == selected)
+            #expect(hovered.progress(at: filledAt) == 1)
+            #expect(hovered.finishAfter == nil)
+            #expect(hovered.animationInterval == (enabled ? 1.0 / 12 : nil))
+            #expect(hovered.elapsed(at: filledAt.addingTimeInterval(60)) - hovered.elapsed(at: filledAt) == (enabled ? 60 : 0))
+        }
+        let departed = hover.finished(at: filledAt, selected: false, hovered: false, breathing: true)
+        #expect(departed.animationInterval == nil && departed.phase == .idle)
+    }
+
+    @Test func quickCourseSwitchesRetractFromTheirActualProgressAndRespectHoverOnCompletion() throws {
         let entering = CoursePixelTide(phase: .selecting, startedAt: start)
         let switchedAt = start.addingTimeInterval(0.5)
         let retracting = CoursePixelTide(phase: .retracting, startedAt: switchedAt,
                                         initialProgress: entering.progress(at: switchedAt))
         #expect(retracting.progress(at: switchedAt) == entering.progress(at: switchedAt))
         #expect(retracting.progress(at: switchedAt.addingTimeInterval(1)) == 0)
+        let finishedAt = switchedAt.addingTimeInterval(1)
+        let hovered = retracting.finished(at: finishedAt, selected: false, hovered: true, breathing: true)
+        #expect(hovered.phase == .hover && hovered.progress(at: finishedAt) == 0)
+        let disabled = retracting.finished(at: finishedAt, selected: false, hovered: true, breathing: false)
+        #expect(disabled.phase == .settled && disabled.animationInterval == nil)
+        let departed = retracting.finished(at: finishedAt, selected: false, hovered: false, breathing: true)
+        #expect(departed.phase == .idle && departed.animationInterval == nil)
         #expect(CoursePixelTide().animationInterval == nil)
     }
 }

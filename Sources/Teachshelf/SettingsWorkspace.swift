@@ -159,7 +159,7 @@ struct SettingsPage: View {
                         )).labelsHidden().toggleStyle(.switch).tint(theme.controlAccent)
                     }
                     SettingsDivider()
-                    SettingsRow(title: "课程选中特效", detail: "让选中课程的像素波浪持续轻缓呼吸；关闭后保持静态。") {
+                    SettingsRow(title: "课程选中特效", detail: "让悬浮或选中课程的像素波浪持续轻缓呼吸；关闭后保持静态。") {
                         Toggle("课程选中特效", isOn: Binding(
                             get: { store.state.showCourseSelectionEffect },
                             set: { enabled in store.perform { try store.repository.saveCourseSelectionEffect(enabled) } }

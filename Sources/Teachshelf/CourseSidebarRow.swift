@@ -104,6 +104,10 @@ struct CourseSidebarRow: View {
         .onHover { hovering in
             isHovered = hovering
             guard !reduceMotion, isWindowActive, !isSelected else { return }
+            guard showSelectionEffect else {
+                wave = CoursePixelTide(phase: hovering ? .settled : .idle)
+                return
+            }
             let now = Date()
             if hovering {
                 // An old selected row finishes its retreat before a new hover tide starts.
@@ -142,7 +146,7 @@ struct CourseSidebarRow: View {
             wave = CoursePixelTide(phase: isSelected ? selectedPhase : .idle)
         }
         .onChange(of: showSelectionEffect) { _, enabled in
-            guard isSelected else { return }
+            guard isSelected || isHovered else { return }
             wave = wave.settled(at: Date(), breathing: enabled)
         }
         .task(id: wave) { @MainActor in
@@ -150,20 +154,15 @@ struct CourseSidebarRow: View {
             do { try await Task.sleep(for: .seconds(duration)) }
             catch { return }
             guard !Task.isCancelled else { return }
-            if isSelected {
-                wave = wave.settled(at: Date(), breathing: showSelectionEffect)
-            } else if isHovered && isWindowActive && !reduceMotion {
-                // Once a hover front reaches the divider, leave a static mosaic.
-                wave = wave.phase == .hover ? wave.settled(at: Date()) : CoursePixelTide(phase: .hover)
-            } else {
-                wave = CoursePixelTide()
-            }
+            wave = wave.finished(at: Date(), selected: isSelected,
+                                 hovered: isHovered && isWindowActive && !reduceMotion,
+                                 breathing: showSelectionEffect)
         }
     }
 
     @ViewBuilder private var pixelBackground: some View {
         if shouldAnimate {
-            // Only the selected row keeps a low-rate breathing animation.
+            // Hovered and selected rows share the same low-rate breathing animation.
             TimelineView(.animation(minimumInterval: wave.animationInterval)) { timeline in
                 pixelCanvas(at: timeline.date)
             }
@@ -239,6 +238,17 @@ struct CoursePixelTide: Hashable {
         }
         result.stoppedAt = breathing ? nil : (stoppedAt ?? date)
         return result
+    }
+
+    func finished(at date: Date, selected: Bool, hovered: Bool, breathing: Bool) -> Self {
+        if selected { return settled(at: date, breathing: breathing) }
+        if hovered {
+            // A completed hover keeps breathing; a retreat starts a fresh hover
+            // only if the pointer is still here and effects remain enabled.
+            if phase == .hover || !breathing { return settled(at: date, breathing: breathing) }
+            return Self(phase: .hover, startedAt: date)
+        }
+        return Self()
     }
 
     func elapsed(at date: Date) -> TimeInterval {
