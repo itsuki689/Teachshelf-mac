@@ -323,7 +323,7 @@ private struct TeachingSessionControls: View {
             Toggle("记住此设备登录", isOn: Binding(get: { session.enabled }, set: { value in
                 Task { await session.setEnabled(value); if value { restore() } }
             })).toggleStyle(.checkbox)
-                .help("将教学网站会话保存在本机钥匙串，打开窗口时自动恢复，失效时尝试学校统一认证。保存的会话最多保留 7 天，成功验证后续期；学校要求验证时需手动完成。")
+                .help("静默保存和恢复本机钥匙串中的教学网站会话，不弹出系统授权。无法访问时仍可在网页登录。保存的会话最多保留 7 天，成功验证后续期；学校要求验证时需手动完成。")
             Text(session.status).font(.caption).foregroundStyle(session.hasIssue ? Color.orange : Color.secondary).lineLimit(2)
             Spacer(minLength: 0)
             if session.hasIssue { Button("重试钥匙串", action: retry).controlSize(.small) }

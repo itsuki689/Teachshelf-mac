@@ -10,19 +10,18 @@ import Testing
         var deletes = 0
         var fail = false
         var failRead = false
-        var interactiveReads = 0
         var delayRead = false
         var delayedRead: CheckedContinuation<Data?, Error>?
         var readOperation: (() async throws -> Data?)?
-        func read(allowInteraction: Bool) async throws -> Data? {
-            reads += 1; if allowInteraction { interactiveReads += 1 }
+        func read() async throws -> Data? {
+            reads += 1
             if fail || failRead { throw Failure() }
             if let readOperation { return try await readOperation() }
             if delayRead { return try await withCheckedThrowingContinuation { delayedRead = $0 } }
             return data
         }
-        func write(_ data: Data, allowInteraction: Bool) async throws { if fail { throw Failure() }; self.data = data; writes += 1 }
-        func remove(allowInteraction: Bool) async throws { if fail { throw Failure() }; data = nil; deletes += 1 }
+        func write(_ data: Data) async throws { if fail { throw Failure() }; self.data = data; writes += 1 }
+        func remove() async throws { if fail { throw Failure() }; data = nil; deletes += 1 }
         struct Failure: LocalizedError { var errorDescription: String? { "测试钥匙串不可用" } }
     }
     private final class Jar: TeachingCookieJar {
@@ -84,7 +83,6 @@ import Testing
         await prepare.value
         #expect(!session.enabled && storage.data == nil && jar.installed.isEmpty)
         #expect(session.status == status && !session.hasIssue)
-        #expect(storage.interactiveReads == 0)
     }
 
     @Test func cancellingSessionPreparationDoesNotWaitForTheSystemKeychain() async {
@@ -271,6 +269,6 @@ import Testing
         #expect(session.hasIssue && jar.installed.isEmpty)
         storage.failRead = false
         await session.retry()
-        #expect(jar.installed.count == 1 && !session.hasIssue && storage.interactiveReads == 1)
+        #expect(jar.installed.count == 1 && !session.hasIssue && storage.reads == 2)
     }
 }

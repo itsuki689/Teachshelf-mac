@@ -36,36 +36,39 @@ struct AIConfiguration: Codable, Equatable {
 }
 
 /// Credentials are scoped to the exact completion endpoint, outside the library and backups.
-/// Access happens only after Send or opening/saving model settings, so Keychain may ask the user.
+/// Access is silent; unavailable credentials remain protected and are never treated as empty.
 enum AIKeychain {
     private static func query(_ config: AIConfiguration) throws -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.teachshelf.mac.ai-api-key",
-         kSecAttrAccount as String: try config.completionURL().absoluteString,
-         kSecUseAuthenticationUI as String: kSecUseAuthenticationUIAllow]
+         kSecAttrAccount as String: try config.completionURL().absoluteString].merging(SilentKeychainAccess.authenticationOptions()) { _, value in value }
     }
     static func read(_ config: AIConfiguration) throws -> String {
-        var q = try query(config)
-        q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &value)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let data = value as? Data, let key = String(data: data, encoding: .utf8) else {
-            throw PlanMCPError("无法读取 AI 密钥，请解锁钥匙串后重试（\(status)）。")
+        return try SilentKeychainAccess.perform {
+            var q = try query(config)
+            q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var value: CFTypeRef?
+            let status = SecItemCopyMatching(q as CFDictionary, &value)
+            if status == errSecItemNotFound { return "" }
+            guard status == errSecSuccess, let data = value as? Data, let key = String(data: data, encoding: .utf8) else {
+                throw PlanMCPError("无法静默读取 AI 密钥，请解锁钥匙串后重试（\(status)）。")
+            }
+            return key
         }
-        return key
     }
     static func save(_ key: String, config: AIConfiguration) throws {
-        let q = try query(config)
-        if key.isEmpty {
-            let status = SecItemDelete(q as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw PlanMCPError("无法清除 AI 密钥（\(status)）。") }
-            return
+        try SilentKeychainAccess.perform {
+            let q = try query(config)
+            if key.isEmpty {
+                let status = SecItemDelete(q as CFDictionary)
+                guard status == errSecSuccess || status == errSecItemNotFound else { throw PlanMCPError("无法清除 AI 密钥（\(status)）。") }
+                return
+            }
+            guard !key.contains("\n"), !key.contains("\r"), key.utf8.count <= 8192 else { throw PlanMCPError("API Key 格式无效。") }
+            let values: [String: Any] = [kSecValueData as String: Data(key.utf8), kSecAttrLabel as String: "课屿 · AI 模型密钥"]
+            var status = SecItemUpdate(q as CFDictionary, values as CFDictionary)
+            if status == errSecItemNotFound { status = SecItemAdd(q.merging(values) { _, b in b } as CFDictionary, nil) }
+            guard status == errSecSuccess else { throw PlanMCPError("无法保存 AI 密钥（\(status)）。") }
         }
-        guard !key.contains("\n"), !key.contains("\r"), key.utf8.count <= 8192 else { throw PlanMCPError("API Key 格式无效。") }
-        let values: [String: Any] = [kSecValueData as String: Data(key.utf8), kSecAttrLabel as String: "课屿 · AI 模型密钥"]
-        var status = SecItemUpdate(q as CFDictionary, values as CFDictionary)
-        if status == errSecItemNotFound { status = SecItemAdd(q.merging(values) { _, b in b } as CFDictionary, nil) }
-        guard status == errSecSuccess else { throw PlanMCPError("无法保存 AI 密钥（\(status)）。") }
     }
 }

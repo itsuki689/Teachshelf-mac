@@ -5,9 +5,9 @@ import CryptoKit
 import TeachshelfCore
 
 @MainActor protocol TeachingSessionStorage {
-    func read(allowInteraction: Bool) async throws -> Data?
-    func write(_ data: Data, allowInteraction: Bool) async throws
-    func remove(allowInteraction: Bool) async throws
+    func read() async throws -> Data?
+    func write(_ data: Data) async throws
+    func remove() async throws
 }
 
 /// macOS login keychain, scoped to this app and library. No synchronizable items.
@@ -15,47 +15,52 @@ import TeachshelfCore
     private let account: String
     private static let executor = TeachingKeychainExecutor()
     init(profile: String) { account = profile }
-    nonisolated private static func query(account: String, allowInteraction: Bool) -> [String: Any] {
+    nonisolated private static func query(account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.teachshelf.mac.teaching-session",
-         kSecAttrAccount as String: account,
-         kSecUseAuthenticationUI as String: allowInteraction ? kSecUseAuthenticationUIAllow : kSecUseAuthenticationUIFail]
+         kSecAttrAccount as String: account].merging(SilentKeychainAccess.authenticationOptions()) { _, value in value }
     }
-    func read(allowInteraction: Bool) async throws -> Data? {
+    func read() async throws -> Data? {
         let account = account
         return try await Self.executor.run {
-            var query = Self.query(account: account, allowInteraction: allowInteraction)
-            query[kSecReturnData as String] = true; query[kSecMatchLimit as String] = kSecMatchLimitOne
-            var value: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &value)
-            if status == errSecItemNotFound { return nil }
-            guard status == errSecSuccess, let data = value as? Data else { throw AccessError(status: status) }
-            return data
-        }
-    }
-    func write(_ data: Data, allowInteraction: Bool) async throws {
-        let account = account
-        try await Self.executor.run {
-            let query = Self.query(account: account, allowInteraction: allowInteraction)
-            let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "课屿 · 教学网站登录"]
-            var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-            if status == errSecItemNotFound {
-                var addition = query; attributes.forEach { addition[$0.key] = $0.value }
-                status = SecItemAdd(addition as CFDictionary, nil)
+            return try SilentKeychainAccess.perform {
+                var query = Self.query(account: account)
+                query[kSecReturnData as String] = true; query[kSecMatchLimit as String] = kSecMatchLimitOne
+                var value: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &value)
+                if status == errSecItemNotFound { return nil }
+                guard status == errSecSuccess, let data = value as? Data else { throw AccessError(status: status) }
+                return data
             }
-            guard status == errSecSuccess else { throw AccessError(status: status) }
         }
     }
-    func remove(allowInteraction: Bool) async throws {
+    func write(_ data: Data) async throws {
         let account = account
         try await Self.executor.run {
-            let status = SecItemDelete(Self.query(account: account, allowInteraction: allowInteraction) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw AccessError(status: status) }
+            return try SilentKeychainAccess.perform {
+                let query = Self.query(account: account)
+                let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "课屿 · 教学网站登录"]
+                var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+                if status == errSecItemNotFound {
+                    var addition = query; attributes.forEach { addition[$0.key] = $0.value }
+                    status = SecItemAdd(addition as CFDictionary, nil)
+                }
+                guard status == errSecSuccess else { throw AccessError(status: status) }
+            }
+        }
+    }
+    func remove() async throws {
+        let account = account
+        try await Self.executor.run {
+            return try SilentKeychainAccess.perform {
+                let status = SecItemDelete(Self.query(account: account) as CFDictionary)
+                guard status == errSecSuccess || status == errSecItemNotFound else { throw AccessError(status: status) }
+            }
         }
     }
     struct AccessError: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { "钥匙串暂不可用（\(status)），可解锁后点击重试；仍可手动登录。" }
+        var errorDescription: String? { "钥匙串暂不可用（\(status)），已跳过访问，请在网页登录；不会弹出系统授权。" }
     }
 }
 
@@ -148,7 +153,7 @@ struct TeachingSavedSession: Codable {
     }
 
     /// Must finish before the first request. Concurrent opens share the same restoration.
-    func prepare(allowInteraction: Bool = false) async {
+    func prepare() async {
         await removal?.value
         if let preparation {
             await withTaskCancellationHandler { await preparation.value } onCancel: { preparation.cancel() }
@@ -161,12 +166,12 @@ struct TeachingSavedSession: Codable {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let stored = try await self.storage.read(allowInteraction: allowInteraction)
+                let stored = try await self.storage.read()
                 guard !self.closed, self.enabled, expected == self.generation, !Task.isCancelled else { return }
                 guard let data = stored else { self.status = "记住登录已开启，登录成功后保存"; return }
                 guard data.count <= 96_000, let record = try? JSONDecoder().decode(TeachingSavedSession.self, from: data),
                       let cookies = record.validCookies(now: Date()) else {
-                    try await self.storage.remove(allowInteraction: allowInteraction)
+                    try await self.storage.remove()
                     guard !self.closed, self.enabled, expected == self.generation else { return }
                     self.status = "保存的会话已过期，请重新登录"; return
                 }
@@ -194,12 +199,12 @@ struct TeachingSavedSession: Codable {
         enabled = value; preferences.set(value, forKey: preferenceKey)
         if value {
             status = "记住登录已开启，登录成功后保存"; hasIssue = false
-            if verified { capture = Task { [weak self] in await self?.saveNow(allowInteraction: true) } }
+            if verified { capture = Task { [weak self] in await self?.saveNow() } }
         } else {
             preparation?.cancel()
             let expected = generation
             do {
-                try await storage.remove(allowInteraction: true)
+                try await storage.remove()
                 guard !closed, generation == expected else { return }
                 savedCookies = []; savedAt = nil; status = "已关闭并清除保存的登录；当前网页登录保留"; hasIssue = false
             } catch {
@@ -227,7 +232,7 @@ struct TeachingSavedSession: Codable {
         removal = Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.storage.remove(allowInteraction: false)
+                try await self.storage.remove()
                 guard !self.closed, expected == self.generation else { return }
                 self.status = "学校要求重新登录，成功后将保存新会话"; self.hasIssue = false
             } catch {
@@ -236,7 +241,7 @@ struct TeachingSavedSession: Codable {
             }
         }
     }
-    func saveNow(allowInteraction: Bool = false) async {
+    func saveNow() async {
         await removal?.value
         guard !closed, enabled, verified else { return }
         let expected = generation, now = Date()
@@ -249,7 +254,7 @@ struct TeachingSavedSession: Codable {
         guard cookies != savedCookies || needsRefresh else { status = "登录已保存在本机钥匙串"; hasIssue = false; return }
         do {
             let data = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: now, cookies: cookies))
-            try await storage.write(data, allowInteraction: allowInteraction)
+            try await storage.write(data)
             guard !closed, enabled, verified, generation == expected, !Task.isCancelled else { return }
             savedCookies = cookies; savedAt = now; status = "登录已保存在本机钥匙串"; hasIssue = false
         } catch is CancellationError { }
@@ -261,8 +266,8 @@ struct TeachingSavedSession: Codable {
     func retry() async {
         if !enabled { await setEnabled(false); return }
         hasIssue = false
-        if verified { await saveNow(allowInteraction: true) }
-        else { prepared = false; await prepare(allowInteraction: true) }
+        if verified { await saveNow() }
+        else { prepared = false; await prepare() }
     }
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { if enabled && verified { scheduleSave() } }
     private func scheduleSave() {
