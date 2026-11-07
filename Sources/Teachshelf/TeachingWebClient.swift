@@ -81,7 +81,7 @@ enum TeachingWebError: LocalizedError {
         openTask = Task { [weak self] in
             guard let self else { return }
             if retryingSession { await self.loginSession.retry() }
-            else { await self.loginSession.prepare(allowInteraction: true) }
+            else { await self.loginSession.prepare() }
             guard !Task.isCancelled, !self.closed, self.continuation == nil else { return }
             self.loginRecovery.begin(url)
             self.currentNavigation = self.webView.load(URLRequest(url: url))
@@ -106,7 +106,7 @@ enum TeachingWebError: LocalizedError {
         guard !closed, TeachingWebsite.isPage(url), continuation == nil else { throw TeachingWebError.blocked }
         requestedPage = url
         openTask?.cancel()
-        await loginSession.prepare(allowInteraction: true)
+        await loginSession.prepare()
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         loginRecovery.begin(url); loginState = .checking

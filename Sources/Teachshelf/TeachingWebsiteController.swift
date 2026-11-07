@@ -81,8 +81,23 @@ import TeachshelfCore
 
 
 extension TeachingWebsiteController {
+    /// Pending reviews are read-only. Navigation may leave them without applying anything.
+    @discardableResult
+    func prepareNavigation(to connectionID: UUID?, global: Bool = false) -> Bool {
+        guard !updating, !reading else { return false }
+        let sameReview = hasReview && reviewIsGlobal == global &&
+            (global || (reviewSources.count == 1 && reviewSources.first?.id == connectionID))
+        if hasReview && !sameReview {
+            discardReview()
+            status = "已离开更新清单，未执行更新。"
+        }
+        if !sameReview { messages = [] }
+        showWeb = false; preview = nil
+        return true
+    }
+
     func discardReview() {
-        guard !updating else { return }
+        guard !updating, !reading else { return }
         proposals = []; selectedProposalIDs = []; adoptWebsiteDeadlineIDs = []; hasReview = false; checkedAt = nil
     }
     func selectAllProposals(_ selected: Bool) { selectedProposalIDs = selected ? Set(proposals.map(\.id)) : [] }
@@ -183,9 +198,13 @@ extension TeachingWebsiteController {
     }
 
     /// Confirmation rechecks local state, then fetches only approved new or explicitly missing files.
-    func applySelected(store: AppStore) {
+    func applySelected(store: AppStore, now: Date = Date()) {
         guard !updating, !reading, !store.isBusy, hasReview else { return }
-        guard let checkedAt, Date().timeIntervalSince(checkedAt) < 15 * 60 else { status = "清单已超过 15 分钟，请重新检查后确认。"; return }
+        guard let checkedAt, now.timeIntervalSince(checkedAt) < 15 * 60 else {
+            showWeb = false
+            status = "清单已超过 15 分钟，请重新检查后确认。"
+            return
+        }
         let chosen = proposals.filter { selectedProposalIDs.contains($0.id) }
         guard !chosen.isEmpty else { status = "请先勾选要更新的项目。"; return }
         downloadedFiles = 0; notes = discoveryNotes

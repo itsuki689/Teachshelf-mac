@@ -46,7 +46,10 @@ struct TeachingWebsiteSheet: View {
             Divider()
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button { showAllCourses = true; selectedID = nil; controller.showWeb = false; controller.preview = nil } label: {
+                    Button {
+                        guard controller.prepareNavigation(to: nil, global: true) else { return }
+                        showAllCourses = true; selectedID = nil
+                    } label: {
                         Label("全部课程", systemImage: "arrow.triangle.2.circlepath")
                             .frame(maxWidth: .infinity, alignment: .leading).padding(11)
                             .background(showAllCourses ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
@@ -56,7 +59,8 @@ struct TeachingWebsiteSheet: View {
                         VStack(spacing: 6) {
                             ForEach(store.state.teachingConnections) { connection in
                                 Button {
-                                    showAllCourses = false; selectedID = connection.id; controller.showWeb = false; controller.preview = nil; controller.messages = []
+                                    guard controller.prepareNavigation(to: connection.id) else { return }
+                                    showAllCourses = false; selectedID = connection.id
                                 } label: {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(store.courseName(connection.courseID)).font(.callout.weight(.medium)).lineLimit(2)
@@ -68,10 +72,17 @@ struct TeachingWebsiteSheet: View {
                             }
                         }
                     }
-                    Button { showAllCourses = false; selectedID = nil; targetCourseID = nil; controller.preview = nil; controller.showWeb = false; controller.messages = [] } label: {
+                    if controller.hasReview {
+                        Text("切换课程会放弃未执行的清单。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        guard controller.prepareNavigation(to: nil) else { return }
+                        showAllCourses = false; selectedID = nil; targetCourseID = nil
+                    } label: {
                         Label("连接课程", systemImage: "plus")
                     }.buttonStyle(.bordered)
-                }.padding(16).frame(width: 225).disabled(working || controller.hasReview)
+                }.padding(16).frame(width: 225).disabled(working)
                 Divider()
                 VStack(spacing: 14) {
                     if showAllCourses { globalHeader } else if let selected { connectedHeader(selected) } else { connectionHeader }
@@ -94,6 +105,12 @@ struct TeachingWebsiteSheet: View {
             Text(controller.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
             if working { Button(controller.reading ? "取消" : controller.checking ? "取消检查" : "取消更新") { controller.cancel() } }
+            if controller.showWeb && !working {
+                Button(controller.hasReview ? "返回更新清单（\(controller.proposals.count) 项）" : "返回更新记录") {
+                    controller.showWeb = false
+                }.buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("teaching.return-to-updates")
+            }
             Button("完成") { controller.suspend(); dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
         }
             .interactiveDismissDisabled(working)
@@ -129,9 +146,8 @@ struct TeachingWebsiteSheet: View {
                 Text("检查所有已连接且未归档的课程，汇总后确认。").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("检查全部课程") { controller.check(store.state.teachingConnections, store: store, global: true) }
-                .buttonStyle(.borderedProminent).disabled(working || controller.hasReview)
-            if controller.showWeb { Button("返回清单") { controller.showWeb = false }.font(.caption).disabled(working) }
+            Button(controller.hasReview ? "重新检查全部课程" : "检查全部课程") { controller.check(store.state.teachingConnections, store: store, global: true) }
+                .buttonStyle(.borderedProminent).disabled(working)
         }
     }
     private var connectionHeader: some View {
@@ -243,8 +259,8 @@ struct TeachingWebsiteSheet: View {
                 }
                 Spacer()
                 Button("登录／查看来源") { controller.openCourse(connection.remoteCourseID) }.disabled(working)
-                Button { controller.check([connection], store: store) } label: { Label("检查更新", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.borderedProminent).disabled(working || controller.hasReview || store.state.courses.first { $0.id == connection.courseID }?.isArchived == true)
+                Button { controller.check([connection], store: store) } label: { Label(controller.hasReview ? "重新检查" : "检查更新", systemImage: "arrow.clockwise") }
+                    .buttonStyle(.borderedProminent).disabled(working || store.state.courses.first { $0.id == connection.courseID }?.isArchived == true)
                 ActionMenu(title: "连接设置", symbol: "ellipsis", items: [
                     ActionMenuItem(title: "同步课件", checked: connection.includeMaterials) { option(connection, \.includeMaterials).wrappedValue.toggle() },
                     ActionMenuItem(title: "同步作业", checked: connection.includeAssignments) { option(connection, \.includeAssignments).wrappedValue.toggle() },
@@ -256,7 +272,6 @@ struct TeachingWebsiteSheet: View {
                     ActionMenuItem(title: "断开连接…", symbol: "link", destructive: true) { disconnectID = connection.id }
                 ]).disabled(working || controller.hasReview)
             }
-            if controller.showWeb { Button(controller.hasReview ? "返回更新清单" : "返回更新记录") { controller.showWeb = false }.buttonStyle(.plain).font(.caption).disabled(working) }
         }
     }
     private func option(_ connection: TeachingConnection, _ key: WritableKeyPath<TeachingConnection, Bool>) -> Binding<Bool> {
@@ -306,7 +321,7 @@ private struct TeachingSessionControls: View {
     var body: some View {
         HStack(spacing: 12) {
             Toggle("记住此设备登录", isOn: Binding(get: { session.enabled }, set: { value in
-                session.setEnabled(value); if value { restore() }
+                Task { await session.setEnabled(value); if value { restore() } }
             })).toggleStyle(.checkbox)
                 .help("将教学网站会话保存在本机钥匙串，打开窗口时自动恢复，失效时尝试学校统一认证。保存的会话最多保留 7 天，成功验证后续期；学校要求验证时需手动完成。")
             Text(session.status).font(.caption).foregroundStyle(session.hasIssue ? Color.orange : Color.secondary).lineLimit(2)

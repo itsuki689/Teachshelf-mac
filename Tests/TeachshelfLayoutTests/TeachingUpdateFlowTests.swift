@@ -63,6 +63,58 @@ import TeachshelfCore
         controller.applySelected(store: store); await controller.operation?.value
     }
 
+    @Test func pendingReviewCanReturnFromWebOrLeaveWithoutApplying() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        let index = store.repository.root.appendingPathComponent("library.json"), before = try Data(contentsOf: index)
+        for (destination, global) in [(Optional(UUID()), false), (nil, true), (nil, false)] {
+            controller.check([connection], store: store); await controller.operation?.value
+            let proposalIDs = controller.proposals.map(\.id)
+            controller.selectedProposalIDs = Set(proposalIDs.prefix(1))
+            controller.openCourse(connection.remoteCourseID)
+            #expect(controller.showWeb && controller.hasReview)
+            #expect(controller.prepareNavigation(to: connection.id))
+            #expect(!controller.showWeb && controller.hasReview)
+            #expect(controller.proposals.map(\.id) == proposalIDs)
+            #expect(controller.selectedProposalIDs == Set(proposalIDs.prefix(1)))
+            controller.openCourse(connection.remoteCourseID)
+            controller.reading = true
+            #expect(!controller.prepareNavigation(to: destination, global: global))
+            #expect(controller.showWeb && controller.hasReview)
+            controller.reading = false; controller.updating = true
+            #expect(!controller.prepareNavigation(to: destination, global: global))
+            controller.updating = false
+            #expect(controller.prepareNavigation(to: destination, global: global))
+            #expect(!controller.hasReview && !controller.showWeb && controller.proposals.isEmpty)
+            #expect(controller.selectedProposalIDs.isEmpty && controller.adoptWebsiteDeadlineIDs.isEmpty)
+            #expect(transport.fetchCount == 0 && store.state.tasks.isEmpty && store.state.materials.isEmpty)
+            #expect(try Data(contentsOf: index) == before)
+        }
+        controller.check([connection], store: store, global: true); await controller.operation?.value
+        controller.openCourse(connection.remoteCourseID)
+        #expect(controller.prepareNavigation(to: nil, global: true))
+        #expect(controller.hasReview && !controller.showWeb && controller.proposals.count == 2)
+    }
+
+    @Test func expiredReviewReturnsToActionsAndCanBeCheckedAgainWithoutWriting() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        let index = store.repository.root.appendingPathComponent("library.json"), before = try Data(contentsOf: index)
+        controller.check([connection], store: store); await controller.operation?.value
+        controller.openCourse(connection.remoteCourseID)
+        controller.applySelected(store: store, now: Date().addingTimeInterval(16 * 60))
+        #expect(!controller.showWeb && controller.hasReview && !controller.updating)
+        #expect(controller.status.contains("重新检查") && controller.operation == nil)
+        #expect(transport.fetchCount == 0 && controller.proposals.count == 2)
+        controller.check(controller.reviewSources, store: store, global: controller.reviewIsGlobal)
+        await controller.operation?.value
+        #expect(controller.hasReview && !controller.showWeb && controller.proposals.count == 2)
+        #expect(transport.fetchCount == 0 && !store.isBusy)
+        #expect(try Data(contentsOf: index) == before)
+    }
+
     @Test func existingCompletionChangesAppearInReviewAndSyncWithoutDownloadingAgain() async throws {
         let (store, connection, controller, transport, root) = try setup()
         defer { controller.close(); try? FileManager.default.removeItem(at: root) }

@@ -11,9 +11,18 @@ import Testing
         var fail = false
         var failRead = false
         var interactiveReads = 0
-        func read(allowInteraction: Bool) throws -> Data? { reads += 1; if allowInteraction { interactiveReads += 1 }; if fail || failRead { throw Failure() }; return data }
-        func write(_ data: Data, allowInteraction: Bool) throws { if fail { throw Failure() }; self.data = data; writes += 1 }
-        func remove(allowInteraction: Bool) throws { if fail { throw Failure() }; data = nil; deletes += 1 }
+        var delayRead = false
+        var delayedRead: CheckedContinuation<Data?, Error>?
+        var readOperation: (() async throws -> Data?)?
+        func read(allowInteraction: Bool) async throws -> Data? {
+            reads += 1; if allowInteraction { interactiveReads += 1 }
+            if fail || failRead { throw Failure() }
+            if let readOperation { return try await readOperation() }
+            if delayRead { return try await withCheckedThrowingContinuation { delayedRead = $0 } }
+            return data
+        }
+        func write(_ data: Data, allowInteraction: Bool) async throws { if fail { throw Failure() }; self.data = data; writes += 1 }
+        func remove(allowInteraction: Bool) async throws { if fail { throw Failure() }; data = nil; deletes += 1 }
         struct Failure: LocalizedError { var errorDescription: String? { "测试钥匙串不可用" } }
     }
     private final class Jar: TeachingCookieJar {
@@ -41,13 +50,74 @@ import Testing
         return (preferences, suite, storage, jar, session)
     }
 
+    @Test func blockingKeychainWorkStaysOffMainThreadAndCancellationReleasesItsCaller() async throws {
+        let executor = TeachingKeychainExecutor(), gate = DispatchSemaphore(value: 0)
+        let (started, continuation) = AsyncStream<Bool>.makeStream()
+        let operation = Task {
+            try await executor.run {
+                continuation.yield(Thread.isMainThread); continuation.finish()
+                _ = gate.wait(timeout: .now() + 3)
+                return 42
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        #expect(await iterator.next() == false)
+        // This main-actor work must run while the system call is still waiting.
+        operation.cancel()
+        do { _ = try await operation.value; Issue.record("Cancelled keychain wait returned a value") }
+        catch { #expect(error is CancellationError) }
+        gate.signal()
+        #expect(try await executor.run { 7 } == 7)
+    }
+
+    @Test func disablingWhileKeychainReadsCannotRestoreLateCookiesOrStatus() async throws {
+        let (preferences, suite, storage, jar, session) = fixture()
+        defer { session.close(); preferences.removePersistentDomain(forName: suite) }
+        await session.setEnabled(true)
+        let saved = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: Date(), cookies: [TeachingSavedCookie(cookie(), now: Date())!]))
+        storage.data = saved; storage.delayRead = true
+        let prepare = Task { await session.prepare() }
+        while storage.delayedRead == nil { await Task.yield() }
+        await session.setEnabled(false)
+        let status = session.status
+        storage.delayedRead?.resume(returning: saved); storage.delayedRead = nil
+        await prepare.value
+        #expect(!session.enabled && storage.data == nil && jar.installed.isEmpty)
+        #expect(session.status == status && !session.hasIssue)
+        #expect(storage.interactiveReads == 0)
+    }
+
+    @Test func cancellingSessionPreparationDoesNotWaitForTheSystemKeychain() async {
+        let (preferences, suite, storage, jar, session) = fixture()
+        defer { session.close(); preferences.removePersistentDomain(forName: suite) }
+        await session.setEnabled(true)
+        let executor = TeachingKeychainExecutor(), gate = DispatchSemaphore(value: 0)
+        let (started, continuation) = AsyncStream<Bool>.makeStream()
+        storage.readOperation = {
+            try await executor.run {
+                continuation.yield(true); continuation.finish()
+                _ = gate.wait(timeout: .now() + 3)
+                return nil as Data?
+            }
+        }
+        let prepare = Task { await session.prepare() }
+        var iterator = started.makeAsyncIterator()
+        #expect(await iterator.next() == true)
+        let cancelledAt = Date()
+        prepare.cancel()
+        await prepare.value
+        gate.signal()
+        #expect(Date().timeIntervalSince(cancelledAt) < 1)
+        #expect(jar.installed.isEmpty && !session.hasIssue)
+    }
+
     @Test func optInSavesOnlyTeachingSessionAndRestoresBeforeTheNextLaunch() async throws {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
         jar.cookies = [cookie(), cookie(name: "MOODLEID1_"), cookie(name: "CASTGC", domain: "authserver.nju.edu.cn"), cookie(domain: ".nju.edu.cn")]
         await session.prepare(); session.didAuthenticate(); await session.saveNow()
         #expect(storage.reads == 0 && storage.writes == 0 && storage.data == nil)
-        session.setEnabled(true); await session.saveNow()
+        await session.setEnabled(true); await session.saveNow()
         let saved = try JSONDecoder().decode(TeachingSavedSession.self, from: #require(storage.data))
         #expect(saved.cookies.count == 1 && saved.cookies.first?.name == "MoodleSession")
         let jarAfterRestart = Jar()
@@ -65,9 +135,9 @@ import Testing
     @Test func disableRemovesTheSecretAndThePreferenceWithoutLoggingOutTheCurrentPage() async {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        jar.cookies = [cookie()]; session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
+        jar.cookies = [cookie()]; await session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
         #expect(storage.data != nil)
-        session.setEnabled(false)
+        await session.setEnabled(false)
         #expect(storage.data == nil && !session.enabled && jar.cookies.count == 1)
         let restarted = TeachingLoginSession(profile: "test", preferences: preferences, storage: storage, jar: Jar())
         defer { restarted.close() }
@@ -77,10 +147,10 @@ import Testing
     @Test func disablingDuringCookieReadCannotResaveTheSecret() async {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        session.setEnabled(true); session.didAuthenticate(); jar.delay = true
+        await session.setEnabled(true); session.didAuthenticate(); jar.delay = true
         let save = Task { await session.saveNow() }
         while jar.delayedRead == nil { await Task.yield() }
-        session.setEnabled(false)
+        await session.setEnabled(false)
         jar.delayedRead?.resume(returning: [cookie()]); jar.delayedRead = nil
         await save.value
         #expect(storage.data == nil && storage.writes == 0)
@@ -89,7 +159,7 @@ import Testing
     @Test func rejectedSessionClearsSavedCredentialsAndAnonymousCookiesAreNotSaved() async {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        jar.cookies = [cookie()]; session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
+        jar.cookies = [cookie()]; await session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
         session.needsLogin(); await session.saveNow()
         #expect(storage.data == nil)
         session.didAuthenticate(); await session.saveNow()
@@ -99,7 +169,7 @@ import Testing
     @Test func expiredOrMalformedSavedSessionsNeverReachWebKit() async throws {
         let (preferences, suite, storage, _, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        session.setEnabled(true)
+        await session.setEnabled(true)
         let old = TeachingSavedSession(version: 1, savedAt: Date().addingTimeInterval(-8 * 86_400), cookies: [TeachingSavedCookie(cookie(), now: Date())!])
         for data in [try JSONEncoder().encode(old), Data("corrupt".utf8)] {
             storage.data = data
@@ -118,7 +188,7 @@ import Testing
     @Test func keychainFailureHasNoPlaintextFallbackAndCanBeRetried() async {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        storage.fail = true; session.setEnabled(true); jar.cookies = [cookie()]
+        storage.fail = true; await session.setEnabled(true); jar.cookies = [cookie()]
         session.didAuthenticate(); await session.saveNow()
         #expect(storage.data == nil && session.hasIssue)
         storage.fail = false; await session.saveNow()
@@ -128,7 +198,7 @@ import Testing
     @Test func websiteCookieRemovalAlsoRemovesTheSavedSession() async {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        jar.cookies = [cookie()]; session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
+        jar.cookies = [cookie()]; await session.setEnabled(true); session.didAuthenticate(); await session.saveNow()
         #expect(storage.data != nil)
         jar.cookies = []; await session.saveNow()
         #expect(storage.data == nil)
@@ -163,7 +233,7 @@ import Testing
     @Test func keychainReadPermissionFailureCannotEraseThePreviousSession() async throws {
         let (preferences, suite, storage, _, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        session.setEnabled(true)
+        await session.setEnabled(true)
         let data = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: Date(), cookies: [TeachingSavedCookie(cookie(), now: Date())!]))
         storage.data = data; storage.failRead = true
         let deletes = storage.deletes
@@ -179,7 +249,7 @@ import Testing
     @Test func verifiedUnchangedSessionRenewsItsLocalLifetimeOncePerDay() async throws {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        session.setEnabled(true); jar.cookies = [cookie()]
+        await session.setEnabled(true); jar.cookies = [cookie()]
         let old = TeachingSavedSession(version: 1, savedAt: Date().addingTimeInterval(-2 * 86_400), cookies: [TeachingSavedCookie(cookie(), now: Date())!])
         storage.data = try JSONEncoder().encode(old)
         await session.prepare()
@@ -194,7 +264,7 @@ import Testing
     @Test func keychainRetryFinishesRestoringBeforeNavigationCanResume() async throws {
         let (preferences, suite, storage, jar, session) = fixture()
         defer { session.close(); preferences.removePersistentDomain(forName: suite) }
-        session.setEnabled(true)
+        await session.setEnabled(true)
         storage.data = try JSONEncoder().encode(TeachingSavedSession(version: 1, savedAt: Date(), cookies: [TeachingSavedCookie(cookie(), now: Date())!]))
         storage.failRead = true
         await session.prepare()
