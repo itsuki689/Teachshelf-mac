@@ -65,6 +65,7 @@ struct ThemeTests {
             try repository.saveAccentColor("  abcdef\n")
             try repository.saveCourseBorders(false)
             try repository.saveCourseSelectionEffect(false)
+            try repository.saveWeekNavigationAnimation(false)
             #expect(repository.state.accentColor == "#ABCDEF")
             #expect(!repository.state.showCourseBorders)
         }
@@ -72,6 +73,7 @@ struct ThemeTests {
         #expect(reopened.state.accentColor == "#ABCDEF")
         #expect(!reopened.state.showCourseBorders)
         #expect(!reopened.state.showCourseSelectionEffect)
+        #expect(!reopened.state.animateWeekNavigation)
         #expect(reopened.state.courses == [course])
     }
 
@@ -215,6 +217,7 @@ struct ThemeTests {
         #expect(throws: (any Error).self) { try repository.saveAccentColor("#3B72B8") }
         #expect(throws: (any Error).self) { try repository.saveCourseBorders(false) }
         #expect(throws: (any Error).self) { try repository.saveCourseSelectionEffect(false) }
+        #expect(throws: (any Error).self) { try repository.saveWeekNavigationAnimation(false) }
         #expect(repository.state == before)
         #expect(try Data(contentsOf: index) == bytes)
     }
@@ -226,6 +229,7 @@ struct ThemeTests {
         try repository.saveAccentColor("#AE567C")
         try repository.saveCourseBorders(false)
         try repository.saveCourseSelectionEffect(false)
+        try repository.saveWeekNavigationAnimation(false)
         try repository.saveAppearance("dark")
         try repository.saveAppearanceTransition(AppearanceTransitionSettings(isEnabled: false, direction: .left, speed: 0.8,
                                                                           colorMode: .rainbow, colorHex: "#8058A1"))
@@ -235,6 +239,7 @@ struct ThemeTests {
         try repository.saveAccentColor("#967326")
         try repository.saveCourseBorders(true)
         try repository.saveCourseSelectionEffect(true)
+        try repository.saveWeekNavigationAnimation(true)
         try repository.saveAppearance("light")
         try repository.saveAppearanceTransition(.default)
         try repository.restore(from: backup)
@@ -274,6 +279,7 @@ struct ThemeTests {
         var encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(LibraryState())) as? [String: Any])
         encoded.removeValue(forKey: "showCourseBorders")
         encoded.removeValue(forKey: "showCourseSelectionEffect")
+        encoded.removeValue(forKey: "animateWeekNavigation")
         let index = root.appendingPathComponent("library.json")
         let oldBytes = try JSONSerialization.data(withJSONObject: encoded)
         try oldBytes.write(to: index)
@@ -281,6 +287,7 @@ struct ThemeTests {
             let repository = try LibraryRepository(root: root)
             #expect(repository.state.showCourseBorders)
             #expect(repository.state.showCourseSelectionEffect)
+            #expect(repository.state.animateWeekNavigation)
             #expect(try Data(contentsOf: index) == oldBytes)
             try repository.saveCourseBorders(false)
         }

@@ -56,6 +56,15 @@ final class ScheduleSelection: ObservableObject {
         setMode(.agenda, in: state)
     }
 
+    /// Keep the outgoing page independent of the live date and filters.
+    func copyForWeekTransition() -> ScheduleSelection {
+        let copy = ScheduleSelection(selectedDate: selectedDate, mode: mode)
+        copy.termID = termID; copy.floatingWeek = floatingWeek; copy.courseID = courseID
+        copy.showsCourses = showsCourses; copy.showsTasks = showsTasks; copy.planFilter = planFilter
+        copy.selectedEventID = selectedEventID; copy.timePreview = timePreview
+        return copy
+    }
+
     func setTerm(_ id: UUID?, in state: LibraryState) {
         termID = state.timetableTerms.first(where: { $0.id == id })?.id
         reconcile(state)

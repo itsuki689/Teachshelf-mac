@@ -16,6 +16,9 @@ struct ScheduleWeekView: View {
     let onCreate: (Date, Date) -> Void
     /// A separate, noninteractive rendering keeps exported photos independent of selection.
     var snapshotDate: Date?
+    var staticPreview = false
+    var slide: ScheduleWeekSlide?
+    @StateObject private var localSlide = ScheduleWeekSlide()
     @ViewState private var drag: WeekPlanDrag?
     @ViewState private var resize: WeekPlanResize?
     @ViewState private var creation: WeekCreation?
@@ -31,9 +34,10 @@ struct ScheduleWeekView: View {
     private var isUndated: Bool { term != nil && term?.weekOneMonday == nil }
     private var sections: Int { TimetableLayout.sectionCount(in: term) }
     private var sectionTimes: [TimetableSectionTime] { term?.sectionTimes ?? [] }
+    private var weekSlide: ScheduleWeekSlide { slide ?? localSlide }
 
     var body: some View {
-        if snapshotDate != nil { canvas }
+        if snapshotDate != nil || staticPreview { canvas }
         else { interactiveCanvas }
     }
 
@@ -67,26 +71,32 @@ struct ScheduleWeekView: View {
     }
 
     private var interactiveCanvas: some View {
-        canvas
+        ScheduleWeekSlidingCanvas(slide: weekSlide) { canvas } previous: { previous in
+            ScheduleWeekView(selection: previous, adjusting: .constant(adjusting),
+                             onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, staticPreview: true)
+        }
         .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset in
             guard selection.mode == .week else { return }
-            selection.shift(offset, in: store.state)
+            weekSlide.shift(offset, selection: selection, state: store.state, reduceMotion: reduceMotion)
         })
         .focusable().focusEffectDisabled().focused($keyboardFocused)
         .onKeyPress(phases: [.down, .repeat], action: handleKey)
         .onExitCommand {
             cancelledDrag = true; creation = nil; cancelDrag()
         }
-        .onDisappear { drag = nil; resize = nil; creation = nil; selection.timePreview = nil }
+        .onDisappear { weekSlide.finish(); drag = nil; resize = nil; creation = nil; selection.timePreview = nil }
         .onChange(of: adjusting) { _, _ in cancelDrag() }
-        .onChange(of: selection.selectedDate) { _, _ in cancelDrag(); creation = nil }
+        .onChange(of: selection.selectedDate) { _, _ in weekSlide.reconcile(selection); cancelDrag(); creation = nil }
+        .onChange(of: selection.floatingWeek) { _, _ in weekSlide.reconcile(selection) }
+        .onChange(of: store.state) { _, _ in weekSlide.finish() }
+        .onChange(of: reduceMotion) { _, value in if value { weekSlide.finish() } }
         .onChange(of: selection.termID) { _, _ in cancelDrag(); creation = nil }
         .onChange(of: selection.courseID) { _, _ in cancelDrag(); creation = nil }
         .onChange(of: selection.showsCourses) { _, _ in cancelDrag() }
         .onChange(of: selection.showsTasks) { _, _ in cancelDrag() }
         .onChange(of: selection.planFilter) { _, _ in cancelDrag(); creation = nil }
         .onChange(of: scenePhase) { _, value in
-            if value != .active { cancelDrag(); creation = nil }
+            if value != .active { weekSlide.finish(); cancelDrag(); creation = nil }
         }
         .onChange(of: gestureActive) { _, active in
             guard !active else { return }

@@ -172,6 +172,17 @@ struct SettingsPage: View {
             SettingsGroup(title: "切换动效", detail: "在浅色与深色之间切换时，使用你喜欢的过渡效果。") {
                 SettingsCard { AppearanceTransitionSettingsControl() }
             }
+            SettingsGroup(title: "计划动效") {
+                SettingsCard {
+                    SettingsRow(title: "左右切周动画", detail: "左右滑动或点击上一周、下一周时平移课表；关闭后直接切换。") {
+                        Toggle("左右切周动画", isOn: Binding(
+                            get: { store.state.animateWeekNavigation },
+                            set: { enabled in store.perform { try store.repository.saveWeekNavigationAnimation(enabled) } }
+                        )).labelsHidden().toggleStyle(.switch).tint(theme.controlAccent)
+                            .accessibilityIdentifier("settings.week-navigation-animation")
+                    }
+                }
+            }
         }.disabled(store.isBusy)
     }
 

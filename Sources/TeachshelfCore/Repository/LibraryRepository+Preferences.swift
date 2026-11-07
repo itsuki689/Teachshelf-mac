@@ -42,4 +42,8 @@ extension LibraryRepository {
     public func saveCourseSelectionEffect(_ enabled: Bool) throws {
         try commit { $0.showCourseSelectionEffect = enabled }
     }
+
+    public func saveWeekNavigationAnimation(_ enabled: Bool) throws {
+        try commit { $0.animateWeekNavigation = enabled }
+    }
 }

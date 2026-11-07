@@ -15,6 +15,7 @@ private struct ScheduleContent: View {
     @ViewState private var panel: SchedulePanel?
     @ViewState private var adjusting = false
     @StateObject private var snapshot = ScheduleSnapshot()
+    @StateObject private var weekSlide = ScheduleWeekSlide()
 
     private var terms: [TimetableTerm] { store.state.timetableTerms.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending } }
     private var term: TimetableTerm? { selection.term(in: store.state) }
@@ -34,7 +35,7 @@ private struct ScheduleContent: View {
                             ScheduleMonthView(selection: selection)
                         case .week:
                             ScheduleWeekView(selection: selection, adjusting: $adjusting, onMeeting: showMeeting,
-                                             onPlan: editOccurrence, onCreate: createEmptyPlan)
+                                             onPlan: editOccurrence, onCreate: createEmptyPlan, slide: weekSlide)
                                 .background(ScheduleSnapshotAnchor(snapshot: snapshot))
                         case .agenda:
                             ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence)
@@ -143,7 +144,7 @@ private struct ScheduleContent: View {
 
     private var dateNavigation: some View {
         HStack(spacing: 10) {
-            Button { selection.shift(-1, in: store.state) } label: { Image(systemName: "chevron.left") }
+            Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) <= 1).help(selection.mode == .month ? "上个月" : (selection.mode == .agenda ? "前一天" : "上一周"))
             if selection.mode == .week, let term {
                 ChoiceMenu("计划周次", selection: Binding(get: { selection.week(in: store.state) ?? 0 }, set: { selection.setWeek($0, in: store.state) }),
@@ -154,7 +155,7 @@ private struct ScheduleContent: View {
                 Text(dateTitle).font(.system(size: 14, weight: .semibold)).lineLimit(1).monospacedDigit()
                     .help("按北京时间显示")
             }
-            Button { selection.shift(1, in: store.state) } label: { Image(systemName: "chevron.right") }
+            Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
                 .disabled(undatedWeek && (selection.week(in: store.state) ?? 1) >= (term?.weekCount ?? 1)).help(selection.mode == .month ? "下个月" : (selection.mode == .agenda ? "后一天" : "下一周"))
             Spacer(minLength: 0)
             Button(action: copyWeek) { Label("拍摄课表", systemImage: "camera").labelStyle(.iconOnly) }
@@ -169,6 +170,12 @@ private struct ScheduleContent: View {
             Button { panel = .chooseDate } label: { Image(systemName: "calendar.badge.clock") }
                 .disabled(undatedWeek).help("跳转到日期").accessibilityLabel("跳转到日期")
         }.buttonStyle(.borderless)
+    }
+
+    private func shiftDate(_ offset: Int) {
+        if selection.mode == .week {
+            weekSlide.shift(offset, selection: selection, state: store.state, reduceMotion: reduceMotion)
+        } else { selection.shift(offset, in: store.state) }
     }
 
     private var dateTitle: String {
