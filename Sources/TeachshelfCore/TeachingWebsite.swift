@@ -99,8 +99,8 @@ public struct TeachingPage: Codable, Hashable, Sendable {
     public var files: [TeachingFile]
     public var intro: String
     public var deadlineText: String
-    public var submitted: Bool
-    public init(kind: String = "course", activityID: String = "", accountID: String = "", courseID: String = "", title: String = "", activities: [TeachingActivity] = [], files: [TeachingFile] = [], intro: String = "", deadlineText: String = "", submitted: Bool = false) {
+    public var submitted: Bool?
+    public init(kind: String = "course", activityID: String = "", accountID: String = "", courseID: String = "", title: String = "", activities: [TeachingActivity] = [], files: [TeachingFile] = [], intro: String = "", deadlineText: String = "", submitted: Bool? = nil) {
         self.kind = kind; self.activityID = activityID; self.accountID = accountID; self.courseID = courseID; self.title = title
         self.activities = activities; self.files = files; self.intro = intro; self.deadlineText = deadlineText; self.submitted = submitted
     }
@@ -140,6 +140,8 @@ public struct TeachingItemLink: Codable, Hashable, Sendable, Identifiable {
     public var pendingDeadline: TeachingDeadlineChange?
     public var ignored: Bool = false
     public var submitted: Bool = false
+    /// Completion timestamp last written by Moodle; manual completion remains independent.
+    public var appliedCompletedAt: Date?
     public init(id: String, localID: UUID? = nil, title: String) { self.id = id; self.localID = localID; self.title = title }
 }
 

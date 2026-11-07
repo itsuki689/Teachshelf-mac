@@ -40,6 +40,11 @@ private struct ScheduleContent: View {
                             ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(ScheduleHierarchySwipe(mode: selection.mode, isEnabled: !store.isBusy && panel == nil) { offset in
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                                selection.shiftLevel(offset, in: store.state)
+                            }
+                        })
                         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.85), value: store.state.timetableTerms)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()

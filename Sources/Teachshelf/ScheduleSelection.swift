@@ -82,6 +82,13 @@ final class ScheduleSelection: ObservableObject {
         reconcile(state)
     }
 
+    func shiftLevel(_ offset: Int, in state: LibraryState) {
+        let levels: [ScheduleMode] = [.month, .week, .agenda]
+        guard let index = levels.firstIndex(of: mode), [-1, 1].contains(offset),
+              levels.indices.contains(index + offset) else { return }
+        setMode(levels[index + offset], in: state)
+    }
+
     func shift(_ offset: Int, in state: LibraryState) {
         if mode == .week, let term = term(in: state), term.weekOneMonday == nil {
             let shifted = floatingWeek.addingReportingOverflow(offset)

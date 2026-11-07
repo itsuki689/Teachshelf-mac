@@ -4,6 +4,66 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor struct ScheduleWeekSwipeTests {
+    @Test func verticalGesturesChangeOneLevelWithEitherNaturalScrollSetting() {
+        for inverted in [true, false] {
+            var tracker = WeekSwipeTracker()
+            let sign: CGFloat = inverted ? 1 : -1
+            func read(_ y: CGFloat, _ phase: NSEvent.Phase, momentum: NSEvent.Phase = []) -> WeekSwipeTracker.Result {
+                tracker.read(x: 0, y: y * sign, phase: phase, momentum: momentum, precise: true,
+                             inverted: inverted, horizontal: false, up: true, down: true)
+            }
+            #expect(read(-30, .began).levelOffset == nil)
+            #expect(read(-45, .changed).levelOffset == -1)
+            #expect(read(-200, .changed).levelOffset == nil)
+            #expect(read(0, .ended).consumesEvent)
+            #expect(read(-200, [], momentum: .began).levelOffset == nil)
+            #expect(read(80, .began).levelOffset == 1)
+            #expect(read(100, .cancelled).levelOffset == nil)
+            #expect(read(100, .changed).levelOffset == nil)
+            #expect(read(-200, []).levelOffset == nil)
+        }
+        let selection = ScheduleSelection()
+        let date = selection.selectedDate
+        let state = LibraryState()
+        selection.showsCourses = false; selection.planFilter = .pending
+        selection.shiftLevel(-1, in: state); #expect(selection.mode == .month)
+        selection.shiftLevel(-1, in: state); #expect(selection.mode == .month)
+        selection.shiftLevel(1, in: state); #expect(selection.mode == .week)
+        selection.shiftLevel(1, in: state); #expect(selection.mode == .agenda)
+        selection.shiftLevel(1, in: state); #expect(selection.mode == .agenda)
+        selection.shiftLevel(-1, in: state); #expect(selection.mode == .week)
+        #expect(selection.selectedDate == date && !selection.showsCourses && selection.planFilter == .pending)
+    }
+
+    @Test func dayRequiresANewGestureAtTheBottomAndKeepsDownwardScrolling() {
+        _ = NSApplication.shared
+        let window = FocusedTestWindow(contentRect: NSRect(x: 100, y: 100, width: 550, height: 600),
+                                      styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 550, height: 600))
+        let scroll = NSScrollView(frame: root.bounds)
+        let document = FlippedDocument(frame: NSRect(x: 0, y: 0, width: 550, height: 1200))
+        scroll.documentView = document; root.addSubview(scroll)
+        let view = WeekSwipeView(frame: root.bounds); root.addSubview(view); window.contentView = root
+        view.handlesHorizontal = false; view.allowsUp = true; view.requiresBottomEdge = true
+        var levels: [Int] = []; view.onLevel = { levels.append($0) }
+        let event = TrackpadEvent(); event.target = window; event.point = NSPoint(x: 200, y: 200); event.dy = -90
+        #expect(view.handle(event) != nil && levels.isEmpty)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 600))
+        event.touchPhase = .changed
+        #expect(view.handle(event) != nil && levels.isEmpty)
+        event.touchPhase = .began
+        #expect(view.handle(event) == nil && levels == [-1])
+        event.touchPhase = .changed
+        #expect(view.handle(event) == nil && levels == [-1])
+        event.touchPhase = .began; event.dy = 90
+        #expect(view.handle(event) != nil && levels == [-1])
+        view.isEnabled = false; event.dy = -90
+        #expect(view.handle(event) != nil && levels == [-1])
+    }
+
+    private final class FlippedDocument: NSView { override var isFlipped: Bool { true } }
     @Test func leftAndRightAdvanceOneWeekWithEitherNaturalScrollSetting() {
         for inverted in [true, false] {
             var tracker = WeekSwipeTracker()
@@ -105,13 +165,15 @@ import TeachshelfCore
         weak var target: NSWindow?
         var point = NSPoint.zero
         var dx: CGFloat = 0
+        var dy: CGFloat = 0
+        var touchPhase: NSEvent.Phase = .began
         var keys: NSEvent.ModifierFlags = []
         override var type: NSEvent.EventType { .scrollWheel }
         override var window: NSWindow? { target }
         override var locationInWindow: NSPoint { point }
         override var scrollingDeltaX: CGFloat { dx }
-        override var scrollingDeltaY: CGFloat { 0 }
-        override var phase: NSEvent.Phase { .began }
+        override var scrollingDeltaY: CGFloat { dy }
+        override var phase: NSEvent.Phase { touchPhase }
         override var momentumPhase: NSEvent.Phase { [] }
         override var hasPreciseScrollingDeltas: Bool { true }
         override var isDirectionInvertedFromDevice: Bool { true }

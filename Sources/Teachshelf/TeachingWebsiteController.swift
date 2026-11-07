@@ -141,7 +141,7 @@ extension TeachingWebsiteController {
                             }
                             if activity.kind == "assign", link == nil, !connection.includeHistory {
                                 let due = TeachingWebsite.deadline(page.deadlineText, timeZone: connection.timeZone).date
-                                if page.submitted || (due.map { $0 < Date() } ?? false) { continue }
+                                if page.submitted == true || (due.map { $0 < Date() } ?? false) { continue }
                             }
                             var newAttachments = false
                             for file in page.files {

@@ -22,6 +22,10 @@ struct TeachingUpdateProposal: Identifiable {
             return repair ? "本地副本缺失，可选择重新下载 · " + folder : folder
         }
         guard let change else { return "关联新增或尚未关联的作业附件" }
+        let completion: String
+        if let before, before.isCompleted != change.proposed.isCompleted {
+            completion = change.proposed.isCompleted ? "Moodle 已提交 → 标记完成" : "Moodle 已撤回／重新开放 → 恢复待完成"
+        } else { completion = "" }
         let old = before?.deadline
         let new = change.pendingDeadline.map(\.date) ?? change.proposed.deadline
         func date(_ value: Date?, allDay: Bool) -> String {
@@ -32,8 +36,9 @@ struct TeachingUpdateProposal: Identifiable {
         }
         let deadline = date(new, allDay: change.pendingDeadline?.allDay ?? change.proposed.deadlineIsAllDay)
         if let before, old != new || before.deadlineIsAllDay != (change.pendingDeadline?.allDay ?? change.proposed.deadlineIsAllDay) {
-            return "截止：\(date(old, allDay: before.deadlineIsAllDay)) → \(deadline)"
+            return [completion, "截止：\(date(old, allDay: before.deadlineIsAllDay)) → \(deadline)"].filter { !$0.isEmpty }.joined(separator: " · ")
         }
+        if !completion.isEmpty { return completion + " · " + deadline }
         if change.message.contains("待核对") { return change.message }
         return before == nil ? "固定计划 · \(deadline)" : "更新作业信息与附件 · \(deadline)"
     }

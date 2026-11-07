@@ -3,6 +3,31 @@ import Testing
 @testable import TeachshelfCore
 
 struct TeachingWebsiteTests {
+    @Test func existingAssignmentCompletionFollowsKnownWebsiteStatusWithoutErasingManualCompletion() throws {
+        let (repo, connection, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let now = try date("2026-10-21")
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(), now: now)
+        let id = try #require(repo.state.tasks.first?.id)
+        let change = try #require(try repo.previewTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: true), now: now))
+        #expect(change.before?.isCompleted == false && change.proposed.isCompleted)
+        #expect(repo.state.tasks.first?.isCompleted == false)
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: true), now: now)
+        #expect(repo.state.tasks.first?.id == id && repo.state.tasks.first?.completedAt == now)
+        let persisted = try JSONDecoder().decode(LibraryState.self, from: Data(contentsOf: repo.root.appendingPathComponent("library.json")))
+        #expect(persisted.teachingConnections.first?.items.first?.appliedCompletedAt == now)
+        #expect(try repo.previewTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: true)) == nil)
+        var unknown = page(); unknown.submitted = nil
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: unknown, now: now)
+        #expect(repo.state.tasks.first?.completedAt == now)
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: false), now: now)
+        #expect(repo.state.tasks.first?.isCompleted == false)
+        var manual = try #require(repo.state.tasks.first); manual.completedAt = now.addingTimeInterval(10)
+        try repo.savePlan(manual)
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: true), now: now)
+        _ = try repo.syncTeachingAssignment(connectionID: connection.id, activity: activity(), page: page(submitted: false), now: now)
+        #expect(repo.state.tasks.first?.completedAt == manual.completedAt)
+    }
+
     private func fixture() throws -> (LibraryRepository, TeachingConnection, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Teachshelf-web-tests-\(UUID().uuidString)")
         let repo = try LibraryRepository(root: root.appendingPathComponent("library"))

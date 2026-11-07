@@ -94,7 +94,7 @@ import TeachshelfCore
         """, path: "/mod/assign/view.php?id=5721")
         #expect(page.deadlineText == "2026年10月26日 Monday 18:00")
         #expect(page.kind == "assign" && page.activityID == "5721")
-        #expect(page.intro == "实验说明" && page.submitted)
+        #expect(page.intro == "实验说明" && page.submitted == true)
         #expect(page.files.count == 1 && page.files.first?.name == "manual.pdf")
     }
 
@@ -102,5 +102,16 @@ import TeachshelfCore
         await #expect(throws: (any Error).self) { try await parse("<div>正在加载</div>", path: "/course/view.php?id=411") }
         await #expect(throws: (any Error).self) { try await parse("<h2>作业</h2>", path: "/mod/assign/view.php?id=5302") }
         await #expect(throws: (any Error).self) { try await parse("", path: "/login/index.php") }
+    }
+
+    @Test func assignmentDistinguishesSubmittedDraftAndUnknownStatus() async throws {
+        for (status, expected) in [("Submitted for grading", true as Bool?), ("已提交请评分", true),
+                                    ("Not submitted for grading", false), ("No attempt", false),
+                                    ("草稿（未提交）", false), ("Reopened", false), ("正在加载", nil)] {
+            let page = try await parse("<table class='submissionstatustable'><tr><th>Submission status</th><td>\(status)</td></tr></table>", path: "/mod/assign/view.php?id=5302")
+            #expect(page.submitted == expected)
+        }
+        let page = try await parse("<table class='generaltable'><tr><th>评分状态</th><td>未评分</td></tr></table>", path: "/mod/assign/view.php?id=5302")
+        #expect(page.submitted == nil)
     }
 }

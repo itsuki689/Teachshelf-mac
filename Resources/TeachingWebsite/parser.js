@@ -17,7 +17,7 @@
     });
     const courseID = kind === 'course' ? url.searchParams.get('id') : courseAnchor ? new URL(courseAnchor.href).searchParams.get('id') : '';
     if (!/^\d+$/.test(courseID || '')) throw new Error('无法确定该内容所属课程。');
-    const page = {kind, activityID, accountID, courseID, title: kind === 'course' ? clean(doc.querySelector('h1')) : clean(main.querySelector('h2')) || clean(doc.querySelector('h1')), activities: [], files: [], intro: '', deadlineText: '', submitted: false};
+    const page = {kind, activityID, accountID, courseID, title: kind === 'course' ? clean(doc.querySelector('h1')) : clean(main.querySelector('h2')) || clean(doc.querySelector('h1')), activities: [], files: [], intro: '', deadlineText: '', submitted: null};
     if (kind === 'course') {
         const content = main.querySelector('.course-content');
         if (!content) throw new Error('课程内容未加载，未进行更新。');
@@ -61,7 +61,11 @@
                 if (/^(到期日期|截止日期|截止时间|due date)$/.test(label)) {
                     if (!/^(?:-|无|未设置|no due date|none)$/i.test(value)) page.deadlineText = value;
                 }
-                if (/^(作业状态|提交状态|submission status)$/.test(label)) page.submitted = /已提交|submitted for grading/i.test(value);
+                if (/^(作业状态|提交状态|submission status)$/.test(label)) {
+                    // Unknown or partially loaded status is never equivalent to not submitted.
+                    if (/未提交|尚未提交|没有提交|草稿|重新开放|no (?:attempt|submission)|not submitted|draft|reopened/i.test(value)) page.submitted = false;
+                    else if (/已提交|submitted for grading/i.test(value)) page.submitted = true;
+                }
             }
             if (!main.querySelector('.submissionstatustable, .submissionsummarytable, table.generaltable')) throw new Error('作业状态未加载，未更新该作业。');
         }

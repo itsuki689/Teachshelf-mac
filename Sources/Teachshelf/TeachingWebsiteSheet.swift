@@ -219,7 +219,7 @@ struct TeachingWebsiteSheet: View {
                     connection.includeAssignments = includeAssignments; connection.includeExperiments = includeExperiments
                     do {
                         let saved = try store.repository.connectTeachingCourse(connection)
-                        store.reload(); openConnection(saved, status: "已连接现有课程，点击「检查更新」生成确认清单。")
+                        store.reload(); openConnection(saved, status: "已连接现有课程，正在检查资料、作业及完成状态。")
                     } catch { controller.status = error.localizedDescription }
                 }.appPrimaryButton().disabled(!store.state.courses.contains { $0.id == targetCourseID && !$0.isArchived } || (!includeMaterials && !includeAssignments && !includeExperiments))
                 }
@@ -232,6 +232,7 @@ struct TeachingWebsiteSheet: View {
     private func openConnection(_ connection: TeachingConnection, status: String) {
         selectedID = connection.id; showAllCourses = false
         controller.preview = nil; controller.showWeb = false; controller.status = status
+        controller.check([connection], store: store)
     }
     private func connectedHeader(_ connection: TeachingConnection) -> some View {
         VStack(alignment: .leading, spacing: 10) {

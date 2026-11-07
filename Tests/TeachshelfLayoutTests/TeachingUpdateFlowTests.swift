@@ -63,6 +63,29 @@ import TeachshelfCore
         controller.applySelected(store: store); await controller.operation?.value
     }
 
+    @Test func existingCompletionChangesAppearInReviewAndSyncWithoutDownloadingAgain() async throws {
+        let (store, connection, controller, transport, root) = try setup()
+        defer { controller.close(); try? FileManager.default.removeItem(at: root) }
+        try installPages(transport, root: root)
+        await run(controller, connection, store)
+        let key = assignment().url.absoluteString
+        transport.pages[key]?.submitted = true
+        controller.check([connection], store: store); await controller.operation?.value
+        #expect(controller.proposals.count == 1)
+        #expect(controller.proposals.first?.detail.contains("标记完成") == true)
+        #expect(store.state.tasks.first?.isCompleted == false)
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.tasks.first?.isCompleted == true && transport.fetchCount == 1)
+        controller.check([connection], store: store); await controller.operation?.value
+        #expect(controller.proposals.isEmpty)
+        controller.discardReview()
+        transport.pages[key]?.submitted = false
+        controller.check([connection], store: store); await controller.operation?.value
+        #expect(controller.proposals.first?.detail.contains("恢复待完成") == true)
+        controller.applySelected(store: store); await controller.operation?.value
+        #expect(store.state.tasks.first?.isCompleted == false && transport.fetchCount == 1)
+    }
+
     @Test func checkingDoesNotDownloadOrMutateAndConfirmationIsIncremental() async throws {
         let (store, connection, controller, transport, root) = try setup(); defer { controller.close(); try? FileManager.default.removeItem(at: root) }
         try installPages(transport, root: root)

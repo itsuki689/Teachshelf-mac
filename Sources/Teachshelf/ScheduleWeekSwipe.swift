@@ -13,41 +13,74 @@ struct ScheduleWeekSwipe: NSViewRepresentable {
     static func dismantleNSView(_ view: WeekSwipeView, coordinator: ()) { view.stopMonitoring() }
 }
 
-/// Track only a deliberate horizontal touch gesture; a single gesture, including
-/// its momentum tail, can advance at most one week.
+struct ScheduleHierarchySwipe: NSViewRepresentable {
+    let mode: ScheduleMode
+    let isEnabled: Bool
+    let onLevel: (Int) -> Void
+
+    func makeNSView(context: Context) -> WeekSwipeView { WeekSwipeView() }
+    func updateNSView(_ view: WeekSwipeView, context: Context) {
+        view.isEnabled = isEnabled
+        view.handlesHorizontal = false
+        view.allowsUp = mode != .month
+        view.allowsDown = mode != .agenda
+        view.requiresBottomEdge = mode == .agenda
+        view.onLevel = onLevel
+    }
+    static func dismantleNSView(_ view: WeekSwipeView, coordinator: ()) { view.stopMonitoring() }
+}
+
+/// Lock one axis and permit at most one navigation per touch gesture, including momentum.
 struct WeekSwipeTracker {
     struct Result {
         var consumesEvent = false
         var weekOffset: Int?
+        var levelOffset: Int?
     }
     private enum Axis { case undecided, horizontal, vertical }
     private var axis = Axis.undecided
     private var active = false
     private var triggered = false
+    private var consumesAxis = false
+    private var permitsHorizontal = true
+    private var permitsUp = false
+    private var permitsDown = false
     private var x: CGFloat = 0
     private var y: CGFloat = 0
 
     mutating func reset() { self = Self() }
 
     mutating func read(x deltaX: CGFloat, y deltaY: CGFloat, phase: NSEvent.Phase,
-                       momentum: NSEvent.Phase, precise: Bool, inverted: Bool) -> Result {
+                       momentum: NSEvent.Phase, precise: Bool, inverted: Bool,
+                       horizontal: Bool = true, up: Bool = false, down: Bool = false) -> Result {
         guard precise, deltaX.isFinite, deltaY.isFinite else { reset(); return Result() }
-        if !momentum.isEmpty { return Result(consumesEvent: axis == .horizontal) }
+        if !momentum.isEmpty { return Result(consumesEvent: consumesAxis) }
         if phase.contains(.cancelled) { reset(); return Result() }
-        if phase.contains(.began) { reset(); active = true }
+        if phase.contains(.began) {
+            reset(); active = true
+            permitsHorizontal = horizontal; permitsUp = up; permitsDown = down
+        }
         guard active else { return Result() }
         // Normalize to finger movement so left/right keep their meaning with
         // either setting of macOS natural scrolling.
         x += inverted ? deltaX : -deltaX
-        y += deltaY
+        y += inverted ? deltaY : -deltaY
         if axis == .undecided {
-            if abs(x) >= 8 && abs(x) > abs(y) * 1.4 { axis = .horizontal }
-            else if abs(y) >= 8 && abs(y) > abs(x) * 1.4 { axis = .vertical }
+            if abs(x) >= 8 && abs(x) > abs(y) * 1.4 {
+                axis = .horizontal; consumesAxis = permitsHorizontal
+            } else if abs(y) >= 8 && abs(y) > abs(x) * 1.4 {
+                axis = .vertical; consumesAxis = y < 0 ? permitsUp : permitsDown
+            }
         }
-        var result = Result(consumesEvent: axis == .horizontal)
-        if axis == .horizontal, !triggered, abs(x) >= 60 {
+        var result = Result(consumesEvent: consumesAxis)
+        if axis == .horizontal, consumesAxis, !triggered, abs(x) >= 60 {
             triggered = true
             result.weekOffset = x < 0 ? 1 : -1
+        }
+        if axis == .vertical, consumesAxis, !triggered, abs(y) >= 70,
+           (y < 0 ? permitsUp : permitsDown) {
+            triggered = true
+            result.levelOffset = y < 0 ? -1 : 1
         }
         if phase.contains(.ended) { active = false }
         return result
@@ -57,6 +90,11 @@ struct WeekSwipeTracker {
 final class WeekSwipeView: NSView {
     var isEnabled = true { didSet { if !isEnabled { tracker.reset() } } }
     var onShift: ((Int) -> Void)?
+    var onLevel: ((Int) -> Void)?
+    var handlesHorizontal = true
+    var allowsUp = false
+    var allowsDown = false
+    var requiresBottomEdge = false
     private var tracker = WeekSwipeTracker()
     private var monitor: Any?
 
@@ -84,9 +122,27 @@ final class WeekSwipeView: NSView {
         }
         let result = tracker.read(x: event.scrollingDeltaX, y: event.scrollingDeltaY,
                                   phase: event.phase, momentum: event.momentumPhase,
-                                  precise: event.hasPreciseScrollingDeltas, inverted: event.isDirectionInvertedFromDevice)
+                                  precise: event.hasPreciseScrollingDeltas, inverted: event.isDirectionInvertedFromDevice,
+                                  horizontal: handlesHorizontal,
+                                  up: allowsUp && (!requiresBottomEdge || !event.phase.contains(.began) || isAtBottom(event)), down: allowsDown)
         if let offset = result.weekOffset { onShift?(offset) }
+        if let offset = result.levelOffset { onLevel?(offset) }
         return result.consumesEvent ? nil : event
+    }
+
+    private func isAtBottom(_ event: NSEvent) -> Bool {
+        guard let root = window?.contentView else { return false }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            guard !view.isHiddenOrHasHiddenAncestor,
+                  view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return nil }
+            for child in view.subviews.reversed() {
+                if let found = scrollView(in: child) { return found }
+            }
+            return view as? NSScrollView
+        }
+        guard let scroll = scrollView(in: root), let document = scroll.documentView else { return false }
+        let visible = scroll.documentVisibleRect
+        return document.isFlipped ? visible.maxY >= document.bounds.maxY - 1 : visible.minY <= document.bounds.minY + 1
     }
 
     func stopMonitoring() {

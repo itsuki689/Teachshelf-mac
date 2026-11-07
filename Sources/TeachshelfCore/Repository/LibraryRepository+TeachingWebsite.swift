@@ -214,7 +214,7 @@ extension LibraryRepository {
             if let i = connection.items.firstIndex(where: { $0.id == key }) { connection.items[i].ignored = true }
             state.teachingConnections[c] = connection; message = "忽略 · \(activity.title)（已在本地移除或转移）"; return
         }
-        if previous == nil, !connection.includeHistory, page.submitted || (parsed.date.map { $0 < now } ?? false) {
+        if previous == nil, !connection.includeHistory, page.submitted == true || (parsed.date.map { $0 < now } ?? false) {
             message = "跳过历史 · \(activity.title)"; return
         }
         if let index, state.tasks[index].isArchived { message = "保留归档 · \(activity.title)"; return }
@@ -235,8 +235,17 @@ extension LibraryRepository {
             link.remoteDeadline = parsed.date
             link.remoteDeadlineIsAllDay = parsed.allDay
         }
-        if previous == nil, page.submitted { task.completedAt = now }
-        link.title = activity.title; link.content = content; link.submitted = page.submitted
+        if let submitted = page.submitted {
+            if submitted, task.completedAt == nil {
+                task.completedAt = now
+                link.appliedCompletedAt = now
+            } else if !submitted, let applied = link.appliedCompletedAt, task.completedAt == applied {
+                task.completedAt = nil
+                link.appliedCompletedAt = nil
+            }
+            link.submitted = submitted
+        }
+        link.title = activity.title; link.content = content
         if let index { state.tasks[index] = task } else { state.tasks.append(task) }
         connection.items.removeAll { $0.id == key }; connection.items.append(link); state.teachingConnections[c] = connection
         message = "\(index == nil ? "新增计划" : (task == before ? "未变" : "更新计划")) · \(activity.title)"
