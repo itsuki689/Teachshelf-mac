@@ -19,6 +19,7 @@ struct ScheduleWeekView: View {
     var staticPreview = false
     var previewDate: Date?
     var slide: ScheduleWeekSlide?
+    var onQuickCreate: ((DateInterval) -> Void)?
     @StateObject private var localSlide = ScheduleWeekSlide()
     @ViewState private var drag: WeekPlanDrag?
     @ViewState private var resize: WeekPlanResize?
@@ -177,6 +178,14 @@ struct ScheduleWeekView: View {
         ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
                 .gesture(creationGesture(metrics, timeline: timeline))
+                .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named("ScheduleWeekCanvas")).onEnded { value in
+                    guard snapshotDate == nil, !staticPreview, !store.isBusy, drag == nil, resize == nil,
+                          creation == nil, weekSlide.drag == nil, weekSlide.outgoing == nil,
+                          Date().timeIntervalSince(lastDragEnded) > 0.15,
+                          let interval = ScheduleQuickAdd.interval(at: value.location, days: days, metrics: metrics,
+                              timeline: timeline, isUndated: isUndated) else { return }
+                    onQuickCreate?(interval)
+                })
             gridBackground(metrics, timeline: timeline).allowsHitTesting(false)
             targetPreview(metrics, timeline: timeline).allowsHitTesting(false)
             creationPreview(metrics, timeline: timeline).allowsHitTesting(false)

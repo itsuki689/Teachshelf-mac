@@ -102,7 +102,9 @@ import TeachshelfCore
                 ("course", AnyView(CourseEditor(course: nil))),
                 ("import", AnyView(ImportSheet(urls: [URL(fileURLWithPath: "/tmp/课程示例.pdf")]))),
                 ("folder", AnyView(MaterialFolderSheet(ids: [], parentID: nil))),
-                ("date", AnyView(ScheduleDateSelectionSheet(date: Date()) { _ in }))
+                ("date", AnyView(ScheduleDateSelectionSheet(date: Date()) { _ in })),
+                ("quick-add", AnyView(ScheduleQuickAddSheet(interval: DateInterval(start: Date(), duration: 3000),
+                    courseID: nil, colorHex: "#A25789")))
             ] {
                 let host = NSHostingView(rootView: view.appTheme().environment(\.colorScheme, scheme).environmentObject(store))
                 window.contentView = host

@@ -78,7 +78,7 @@ import TeachshelfCore
         #expect(parentCancels == 0 && childCancels == 1)
     }
 
-    @Test func actualSwiftUIEditorDismissesWithoutSavingItsDraft() async throws {
+    @Test(arguments: [false, true]) func actualSwiftUIEditorDismissesWithoutSavingItsDraft(quickAdd: Bool) async throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("outside-cancel-\(UUID())")
         defer { try? FileManager.default.removeItem(at: path) }
         let repository = try LibraryRepository(root: path)
@@ -86,7 +86,7 @@ import TeachshelfCore
         let before = try Data(contentsOf: path.appendingPathComponent("library.json"))
         let presentation = Presentation()
         let parent = window(NSSize(width: 1000, height: 800))
-        parent.contentView = NSHostingView(rootView: EditorFixture(presentation: presentation, store: store))
+        parent.contentView = NSHostingView(rootView: EditorFixture(presentation: presentation, store: store, quickAdd: quickAdd))
         parent.makeKeyAndOrderFront(nil)
         defer {
             if let sheet = parent.attachedSheet { parent.endSheet(sheet) }
@@ -109,11 +109,15 @@ import TeachshelfCore
     private struct EditorFixture: View {
         @ObservedObject var presentation: Presentation
         let store: AppStore
+        let quickAdd: Bool
         var body: some View {
             Color.clear.frame(width: 1000, height: 800)
                 .sheet(isPresented: $presentation.showsEditor) {
-                    TaskEditor(task: StudyTask(title: "未保存的计划草稿", isAllDay: false), isNew: true)
-                        .environmentObject(store)
+                    Group {
+                        if quickAdd {
+                            ScheduleQuickAddSheet(interval: DateInterval(start: Date(), duration: 3000), courseID: nil, colorHex: "#A25789")
+                        } else { TaskEditor(task: StudyTask(title: "未保存的计划草稿", isAllDay: false), isNew: true) }
+                    }.environmentObject(store)
                 }
         }
     }

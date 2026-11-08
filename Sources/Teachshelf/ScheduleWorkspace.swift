@@ -35,7 +35,8 @@ private struct ScheduleContent: View {
                             ScheduleMonthView(selection: selection)
                         case .week:
                             ScheduleWeekView(selection: selection, adjusting: $adjusting, onMeeting: showMeeting,
-                                             onPlan: editOccurrence, onCreate: createEmptyPlan, slide: weekSlide)
+                                             onPlan: editOccurrence, onCreate: createEmptyPlan, slide: weekSlide,
+                                             onQuickCreate: { panel = .quickAdd($0) })
                                 .background(ScheduleSnapshotAnchor(snapshot: snapshot))
                         case .agenda:
                             ScheduleAgendaView(selection: selection, onMeeting: showMeeting, onPlan: editOccurrence)
@@ -272,6 +273,9 @@ private struct ScheduleContent: View {
         case .task(let task, let isNew, let occurrence):
             TaskEditor(task: task, isNew: isNew, compact: true, calendar: TimetableTerm.academicCalendar,
                        occurrence: occurrence, focusDeadline: occurrence?.isDeadline ?? false)
+        case .quickAdd(let interval):
+            ScheduleQuickAddSheet(interval: interval, courseID: selection.courseID,
+                colorHex: selection.courseID.flatMap { id in store.state.courses.first { $0.id == id }?.colorHex } ?? store.effectiveAccentHex)
         case .list:
             PlanListSheet()
         case .meeting(let context): ScheduleMeetingSheet(context: context)
@@ -285,6 +289,7 @@ private enum SchedulePanel: Identifiable {
     case importCourses
     case settings(TimetableTerm)
     case task(StudyTask, Bool, PlanOccurrence?)
+    case quickAdd(DateInterval)
     case list
     case meeting(ScheduleMeetingContext)
     var id: String {
@@ -294,6 +299,7 @@ private enum SchedulePanel: Identifiable {
         case .importCourses: return "import"
         case .settings(let term): return "settings-\(term.id)"
         case .task(let task, _, let occurrence): return occurrence?.id ?? "task-\(task.id)"
+        case .quickAdd(let interval): return "quick-add-\(interval.start.timeIntervalSince1970)-\(interval.end.timeIntervalSince1970)"
         case .list: return "list"
         case .meeting(let context): return "meeting-\(context.id)"
         }

@@ -101,6 +101,16 @@ struct ScheduleWeekTimeline {
         return intervalRect(start: Double(first.startMinute), end: Double(last.endMinute))
     }
 
+    /// Teaching cells use their full configured period. Unscheduled hours use
+    /// the clicked clock time and stop at midnight rather than spilling a day.
+    func quickAddRange(at y: CGFloat) -> PlanTimeRange? {
+        guard let minute = minute(at: y, snapping: 10) else { return nil }
+        if let time = times.first(where: {
+            y >= self.y(for: Double($0.startMinute)) && y < self.y(for: Double($0.endMinute))
+        }) { return PlanTimeRange(start: time.startMinute, end: time.endMinute) }
+        return PlanTimeRange(start: minute, end: min(1440, minute + 60))
+    }
+
     /// Cards and their previews use the same coordinates as the clock ticks.
     /// A compact card may grow downward for readability within its visible
     /// segment, keeping early/lunch plans out of the next teaching period.
