@@ -179,7 +179,7 @@ struct ScheduleWeekView: View {
             Color.clear.contentShape(Rectangle())
                 .gesture(creationGesture(metrics, timeline: timeline))
                 .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named("ScheduleWeekCanvas")).onEnded { value in
-                    guard snapshotDate == nil, !staticPreview, !store.isBusy, drag == nil, resize == nil,
+                    guard store.state.allowQuickPlans, snapshotDate == nil, !staticPreview, !store.isBusy, drag == nil, resize == nil,
                           creation == nil, weekSlide.drag == nil, weekSlide.outgoing == nil,
                           Date().timeIntervalSince(lastDragEnded) > 0.15,
                           let interval = ScheduleQuickAdd.interval(at: value.location, days: days, metrics: metrics,

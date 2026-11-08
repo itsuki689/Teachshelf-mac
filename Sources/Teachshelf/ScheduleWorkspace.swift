@@ -205,9 +205,18 @@ private struct ScheduleContent: View {
     }
 
     private var adjustmentControls: some View {
-        Toggle("编辑固定计划", isOn: $adjusting).toggleStyle(.switch).controlSize(.small)
-            .disabled(!selection.showsCourses)
-            .help("开启后可选中和调整固定计划；活动计划可直接选择和调整")
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("编辑固定计划", isOn: $adjusting)
+                .disabled(!selection.showsCourses)
+                .help("开启后可选中和调整固定计划；活动计划可直接选择和调整")
+            Toggle("允许快捷计划", isOn: Binding(
+                get: { store.state.allowQuickPlans },
+                set: { enabled in store.perform { try store.repository.saveQuickPlanCreation(enabled) } }
+            ))
+            .disabled(store.isBusy)
+            .help("开启后，单击周表空白格可快捷添加计划")
+            .accessibilityIdentifier("schedule.allow-quick-plans")
+        }.toggleStyle(.switch).controlSize(.small)
     }
 
     @ViewBuilder private var dateNotice: some View {

@@ -46,4 +46,8 @@ extension LibraryRepository {
     public func saveWeekNavigationAnimation(_ enabled: Bool) throws {
         try commit { $0.animateWeekNavigation = enabled }
     }
+
+    public func saveQuickPlanCreation(_ enabled: Bool) throws {
+        try commit { $0.allowQuickPlans = enabled }
+    }
 }

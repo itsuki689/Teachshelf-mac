@@ -66,6 +66,7 @@ struct ThemeTests {
             try repository.saveCourseBorders(false)
             try repository.saveCourseSelectionEffect(false)
             try repository.saveWeekNavigationAnimation(false)
+            try repository.saveQuickPlanCreation(false)
             #expect(repository.state.accentColor == "#ABCDEF")
             #expect(!repository.state.showCourseBorders)
         }
@@ -74,6 +75,7 @@ struct ThemeTests {
         #expect(!reopened.state.showCourseBorders)
         #expect(!reopened.state.showCourseSelectionEffect)
         #expect(!reopened.state.animateWeekNavigation)
+        #expect(!reopened.state.allowQuickPlans)
         #expect(reopened.state.courses == [course])
     }
 
@@ -218,6 +220,7 @@ struct ThemeTests {
         #expect(throws: (any Error).self) { try repository.saveCourseBorders(false) }
         #expect(throws: (any Error).self) { try repository.saveCourseSelectionEffect(false) }
         #expect(throws: (any Error).self) { try repository.saveWeekNavigationAnimation(false) }
+        #expect(throws: (any Error).self) { try repository.saveQuickPlanCreation(false) }
         #expect(repository.state == before)
         #expect(try Data(contentsOf: index) == bytes)
     }
@@ -230,6 +233,7 @@ struct ThemeTests {
         try repository.saveCourseBorders(false)
         try repository.saveCourseSelectionEffect(false)
         try repository.saveWeekNavigationAnimation(false)
+        try repository.saveQuickPlanCreation(false)
         try repository.saveAppearance("dark")
         try repository.saveAppearanceTransition(AppearanceTransitionSettings(isEnabled: false, direction: .left, speed: 0.8,
                                                                           colorMode: .rainbow, colorHex: "#8058A1"))
@@ -240,6 +244,7 @@ struct ThemeTests {
         try repository.saveCourseBorders(true)
         try repository.saveCourseSelectionEffect(true)
         try repository.saveWeekNavigationAnimation(true)
+        try repository.saveQuickPlanCreation(true)
         try repository.saveAppearance("light")
         try repository.saveAppearanceTransition(.default)
         try repository.restore(from: backup)
@@ -280,6 +285,7 @@ struct ThemeTests {
         encoded.removeValue(forKey: "showCourseBorders")
         encoded.removeValue(forKey: "showCourseSelectionEffect")
         encoded.removeValue(forKey: "animateWeekNavigation")
+        encoded.removeValue(forKey: "allowQuickPlans")
         let index = root.appendingPathComponent("library.json")
         let oldBytes = try JSONSerialization.data(withJSONObject: encoded)
         try oldBytes.write(to: index)
@@ -288,6 +294,7 @@ struct ThemeTests {
             #expect(repository.state.showCourseBorders)
             #expect(repository.state.showCourseSelectionEffect)
             #expect(repository.state.animateWeekNavigation)
+            #expect(repository.state.allowQuickPlans)
             #expect(try Data(contentsOf: index) == oldBytes)
             try repository.saveCourseBorders(false)
         }
