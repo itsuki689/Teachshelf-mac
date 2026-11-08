@@ -190,7 +190,7 @@ import TeachshelfCore
         #expect(view.handle(event) == nil)
         event.dx = -170; event.time = 1.03; event.touchPhase = .changed
         #expect(view.handle(event) == nil)
-        #expect(slide.translation == -190 && selection.selectedDate == date)
+        #expect(abs(slide.translation + 266) < 0.01 && selection.selectedDate == date)
         event.dx = 0; event.time = 1.08; event.touchPhase = .ended
         #expect(view.handle(event) == nil)
         #expect(selection.selectedDate == calendar.date(byAdding: .day, value: 7, to: date))

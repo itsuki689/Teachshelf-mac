@@ -4,6 +4,7 @@ import TeachshelfCore
 /// Motion is deliberately not Published. The compositor consumes scroll input
 /// directly; publishing these values would rebuild the whole SwiftUI schedule.
 @MainActor final class ScheduleWeekSlide: ObservableObject {
+    private static let dragGain = 1.4
     struct Page: Identifiable {
         let id = UUID()
         let selection: ScheduleSelection
@@ -56,14 +57,16 @@ import TeachshelfCore
             settle(offset: 0, velocity: 0, selection: selection, state: state)
             return
         }
-        let displacement = drag.baseTranslation + event.translation
+        // The resumed offset is already in canvas points. Amplify only the new
+        // finger input, and use the same gain for release velocity below.
+        let displacement = drag.baseTranslation + event.translation * CGFloat(Self.dragGain)
         if !drag.animated { translation = 0 }
         else if displacement < 0 ? drag.after == nil : drag.before == nil {
             translation = (displacement < 0 ? -1 : 1) * min(56, abs(displacement) * 0.18)
         } else { translation = min(width, max(-width, displacement)) }
         surface?.move(to: translation)
         if event.phase == .ended {
-            let velocity = event.velocity.isFinite ? min(3000, max(-3000, event.velocity)) : 0
+            let velocity = event.velocity.isFinite ? min(3000, max(-3000, event.velocity * Self.dragGain)) : 0
             let projected = displacement + CGFloat(velocity) * 0.18
             let commits = abs(displacement) >= min(24, width * 0.08)
                 && abs(projected) >= width * 0.28 && projected * displacement > 0

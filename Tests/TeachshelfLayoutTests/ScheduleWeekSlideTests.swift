@@ -13,9 +13,9 @@ import TeachshelfCore
             slide.receive(WeekSwipeGesture(id: id, phase: phase, translation: translation, velocity: 0),
                           width: 800, selection: selection, state: LibraryState(), reduceMotion: false)
         }
-        send(.began, 40); #expect(slide.translation == 40)
-        send(.changed, 180); #expect(slide.translation == 180)
-        send(.changed, -300); #expect(slide.translation == -300)
+        send(.began, 40); #expect(abs(slide.translation - 56) < 0.01)
+        send(.changed, 180); #expect(abs(slide.translation - 252) < 0.01)
+        send(.changed, -300); #expect(abs(slide.translation + 420) < 0.01)
         let drag = try #require(slide.drag)
         #expect(selection.selectedDate == original && selection.selectedEventID == "selected-plan")
         let before = try #require(drag.before?.selectedDate), after = try #require(drag.after?.selectedDate)
@@ -28,7 +28,8 @@ import TeachshelfCore
 
     @Test func releaseUsesDistanceAndSignedVelocityAndCanReturnHome() {
         let cases: [(CGFloat, Double, Int)] = [(-80, -100, 0), (-80, -1600, 1), (280, 0, -1),
-            (-280, 1700, 0), (10, 3000, 0), (-2000, -3000, 1), (-150, .nan, 0)]
+            (-280, 1700, 0), (10, 3000, 0), (-2000, -3000, 1), (-150, .nan, 0),
+            (-180, 0, 1), (180, 0, -1), (-120, 0, 0), (-80, -500, 1), (80, 500, -1)]
         for (distance, velocity, offset) in cases {
             let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), id = UUID()
             let original = selection.selectedDate
@@ -55,7 +56,7 @@ import TeachshelfCore
         send(first, .began); send(first, .cancelled)
         #expect(selection.selectedDate == original)
         send(second, .began); slide.finish(first); send(first, .ended)
-        #expect(slide.drag?.id == second && slide.translation == -300 && selection.selectedDate == original)
+        #expect(slide.drag?.id == second && abs(slide.translation + 420) < 0.01 && selection.selectedDate == original)
         selection.setDate(original.addingTimeInterval(86400)); slide.reconcile(selection)
         #expect(slide.drag == nil && slide.translation == 0)
         send(second, .ended)
@@ -182,12 +183,12 @@ import TeachshelfCore
         // Hold a partial drag: its position must remain under the finger, with
         // no automatic page transition until the native contact ends.
         let partial = UUID()
-        slide.receive(WeekSwipeGesture(id: partial, phase: .began, translation: -180, velocity: -100),
+        slide.receive(WeekSwipeGesture(id: partial, phase: .began, translation: -120, velocity: -100),
                       width: 752, selection: selection, state: store.state, reduceMotion: false)
         try await Task.sleep(for: .milliseconds(150))
-        #expect(selection.selectedDate == monday && slide.translation == -180 && slide.drag?.settling == false)
+        #expect(selection.selectedDate == monday && abs(slide.translation + 168) < 0.01 && slide.drag?.settling == false)
         try capture("finger-following")
-        slide.receive(WeekSwipeGesture(id: partial, phase: .ended, translation: -180, velocity: 0),
+        slide.receive(WeekSwipeGesture(id: partial, phase: .ended, translation: -120, velocity: 0),
                       width: 752, selection: selection, state: store.state, reduceMotion: false)
         try await Task.sleep(for: .milliseconds(40))
         #expect(slide.drag?.settling == true, "Returning home must animate from the released position")
