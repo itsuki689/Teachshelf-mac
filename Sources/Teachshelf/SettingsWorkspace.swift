@@ -174,7 +174,7 @@ struct SettingsPage: View {
             }
             SettingsGroup(title: "计划动效") {
                 SettingsCard {
-                    SettingsRow(title: "左右切周动画", detail: "平移速度随滑动快慢变化；点击上一周、下一周使用固定速度。关闭后直接切换。") {
+                    SettingsRow(title: "左右切周动画", detail: "课表随双指移动，松手后按距离与速度切周或归位。关闭后仅在松手时切换。") {
                         Toggle("左右切周动画", isOn: Binding(
                             get: { store.state.animateWeekNavigation },
                             set: { enabled in store.perform { try store.repository.saveWeekNavigationAnimation(enabled) } }

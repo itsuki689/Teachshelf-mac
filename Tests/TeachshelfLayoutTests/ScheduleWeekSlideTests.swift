@@ -5,17 +5,88 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor @Suite(.serialized) struct ScheduleWeekSlideTests {
-    @Test func fasterSwipesShortenTheSlideAndMissingSpeedKeepsTheButtonTiming() throws {
-        let selection = ScheduleSelection(), slide = ScheduleWeekSlide()
-        func duration(_ speed: Double?) throws -> TimeInterval {
-            slide.shift(1, selection: selection, state: LibraryState(), reduceMotion: false, swipeSpeed: speed)
-            return try #require(slide.outgoing?.duration)
+    @Test func draggingFollowsTheFingerAndReversesWithoutChangingTheSelectedWeek() throws {
+        let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), id = UUID()
+        let original = selection.selectedDate
+        selection.courseID = UUID(); selection.planFilter = .pending; selection.selectedEventID = "selected-plan"
+        func send(_ phase: WeekSwipeGesture.Phase, _ translation: CGFloat) {
+            slide.receive(WeekSwipeGesture(id: id, phase: phase, translation: translation, velocity: 0),
+                          width: 800, selection: selection, state: LibraryState(), reduceMotion: false)
         }
-        let button = try duration(nil), fast = try duration(1800), slow = try duration(150)
-        #expect(fast < button && button < slow)
-        #expect(try duration(1) <= 0.42)
-        #expect(try duration(100_000) >= 0.14)
-        for missing in [0, -100, Double.nan, .infinity] { #expect(try duration(missing) == button) }
+        send(.began, 40); #expect(slide.translation == 40)
+        send(.changed, 180); #expect(slide.translation == 180)
+        send(.changed, -300); #expect(slide.translation == -300)
+        let drag = try #require(slide.drag)
+        #expect(selection.selectedDate == original && selection.selectedEventID == "selected-plan")
+        let before = try #require(drag.before?.selectedDate), after = try #require(drag.after?.selectedDate)
+        #expect(before < original && after > original)
+        #expect(drag.origin.courseID == selection.courseID && drag.origin.planFilter == .pending)
+        send(.ended, -300)
+        #expect(selection.selectedDate == original.addingTimeInterval(7 * 86400))
+        #expect(drag.origin.selectedDate == original && selection.selectedEventID == nil)
+    }
+
+    @Test func releaseUsesDistanceAndSignedVelocityAndCanReturnHome() {
+        let cases: [(CGFloat, Double, Int)] = [(-80, -100, 0), (-80, -1600, 1), (280, 0, -1),
+            (-280, 1700, 0), (10, 3000, 0), (-2000, -3000, 1), (-150, .nan, 0)]
+        for (distance, velocity, offset) in cases {
+            let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), id = UUID()
+            let original = selection.selectedDate
+            for phase in [WeekSwipeGesture.Phase.began, .ended] {
+                slide.receive(WeekSwipeGesture(id: id, phase: phase, translation: distance, velocity: velocity),
+                              width: 800, selection: selection, state: LibraryState(), reduceMotion: false)
+                if phase == .began { #expect(selection.selectedDate == original) }
+            }
+            #expect(selection.selectedDate == original.addingTimeInterval(Double(offset) * 7 * 86400))
+            // Repeated release or momentum cannot advance a second week.
+            slide.receive(WeekSwipeGesture(id: id, phase: .ended, translation: distance, velocity: velocity),
+                          width: 800, selection: selection, state: LibraryState(), reduceMotion: false)
+            #expect(selection.selectedDate == original.addingTimeInterval(Double(offset) * 7 * 86400))
+        }
+    }
+
+    @Test func dragCancellationStaleCallbacksAndExternalNavigationCannotCommitAWeek() {
+        let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), first = UUID(), second = UUID()
+        let original = selection.selectedDate
+        func send(_ id: UUID, _ phase: WeekSwipeGesture.Phase) {
+            slide.receive(WeekSwipeGesture(id: id, phase: phase, translation: -300, velocity: -2000),
+                          width: 800, selection: selection, state: LibraryState(), reduceMotion: false)
+        }
+        send(first, .began); send(first, .cancelled)
+        #expect(selection.selectedDate == original)
+        send(second, .began); slide.finish(first); send(first, .ended)
+        #expect(slide.drag?.id == second && slide.translation == -300 && selection.selectedDate == original)
+        selection.setDate(original.addingTimeInterval(86400)); slide.reconcile(selection)
+        #expect(slide.drag == nil && slide.translation == 0)
+        send(second, .ended)
+        #expect(selection.selectedDate == original.addingTimeInterval(86400))
+    }
+
+    @Test func disabledMotionStillWaitsForReleaseAndUndatedEdgesResistThenReturn() {
+        for reduced in [false, true] {
+            let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), id = UUID()
+            let original = selection.selectedDate
+            var state = LibraryState(); state.animateWeekNavigation = reduced
+            slide.receive(WeekSwipeGesture(id: id, phase: .began, translation: -300, velocity: 0),
+                          width: 800, selection: selection, state: state, reduceMotion: reduced)
+            #expect(slide.translation == 0 && selection.selectedDate == original)
+            slide.receive(WeekSwipeGesture(id: id, phase: .ended, translation: -300, velocity: 0),
+                          width: 800, selection: selection, state: state, reduceMotion: reduced)
+            #expect(slide.drag == nil && selection.selectedDate == original.addingTimeInterval(7 * 86400))
+        }
+        let selection = ScheduleSelection(), slide = ScheduleWeekSlide()
+        let term = TimetableTerm(name: "Undated", weekCount: 2)
+        var state = LibraryState(); state.timetableTerms = [term]; selection.setTerm(term.id, in: state)
+        for (distance, week) in [(CGFloat(300), 1), (-300, 2), (-300, 2)] {
+            let id = UUID()
+            slide.receive(WeekSwipeGesture(id: id, phase: .began, translation: distance, velocity: 0),
+                          width: 800, selection: selection, state: state, reduceMotion: false)
+            if selection.floatingWeek == week { #expect(abs(slide.translation) < 60) }
+            slide.receive(WeekSwipeGesture(id: id, phase: .ended, translation: distance, velocity: 0),
+                          width: 800, selection: selection, state: state, reduceMotion: false)
+            #expect(selection.floatingWeek == week)
+            slide.finish()
+        }
     }
 
     @Test func bothDirectionsKeepAnIndependentOutgoingWeekAndIgnoreStaleCompletion() throws {
@@ -40,10 +111,10 @@ import TeachshelfCore
         let selection = ScheduleSelection(), slide = ScheduleWeekSlide()
         var state = LibraryState(); let original = selection.selectedDate
         state.animateWeekNavigation = false
-        slide.shift(1, selection: selection, state: state, reduceMotion: false, swipeSpeed: 2000)
+        slide.shift(1, selection: selection, state: state, reduceMotion: false)
         #expect(slide.outgoing == nil && selection.selectedDate > original)
         state.animateWeekNavigation = true
-        slide.shift(-1, selection: selection, state: state, reduceMotion: true, swipeSpeed: 150)
+        slide.shift(-1, selection: selection, state: state, reduceMotion: true)
         #expect(slide.outgoing == nil && selection.selectedDate == original)
         let term = TimetableTerm(name: "未定日期", weekCount: 2)
         state.timetableTerms = [term]; selection.setTerm(term.id, in: state)
@@ -81,11 +152,12 @@ import TeachshelfCore
         defer { window.close() }
         let host = NSHostingView(rootView: ScheduleWeekView(selection: selection, adjusting: .constant(false),
             onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, slide: slide)
+            .background(Color(nsColor: .windowBackgroundColor))
             .environmentObject(store).environment(\.scenePhase, .active))
         window.contentView = host; window.orderFront(nil)
         try await Task.sleep(for: .milliseconds(150))
-        for (offset, speed) in [(1, 150.0), (-1, 2000.0)] {
-            slide.shift(offset, selection: selection, state: store.state, reduceMotion: false, swipeSpeed: speed)
+        for offset in [1, -1] {
+            slide.shift(offset, selection: selection, state: store.state, reduceMotion: false)
             try await Task.sleep(for: .milliseconds(80))
             #expect(slide.outgoing != nil, "The outgoing week must remain during the slide")
             if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"],
@@ -95,6 +167,42 @@ import TeachshelfCore
             }
             try await Task.sleep(for: .milliseconds(500))
             #expect(slide.outgoing == nil)
+        }
+        func capture(_ name: String) throws {
+            if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"],
+               let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output).appendingPathComponent(name + ".png"))
+            }
+        }
+        // Hold a partial drag: its position must remain under the finger, with
+        // no automatic page transition until the native contact ends.
+        let partial = UUID()
+        slide.receive(WeekSwipeGesture(id: partial, phase: .began, translation: -180, velocity: -100),
+                      width: 752, selection: selection, state: store.state, reduceMotion: false)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(selection.selectedDate == monday && slide.translation == -180 && slide.drag?.settling == false)
+        try capture("finger-following")
+        slide.receive(WeekSwipeGesture(id: partial, phase: .ended, translation: -180, velocity: 0),
+                      width: 752, selection: selection, state: store.state, reduceMotion: false)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(slide.drag?.settling == true, "Returning home must animate from the released position")
+        try capture("returning-home")
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(slide.drag == nil && slide.translation == 0 && selection.selectedDate == monday)
+        try capture("returned-home")
+        for (distance, velocity) in [(CGFloat(-280), 0.0), (60, 1500)] {
+            let id = UUID(), original = selection.selectedDate
+            slide.receive(WeekSwipeGesture(id: id, phase: .began, translation: distance, velocity: velocity),
+                          width: 752, selection: selection, state: store.state, reduceMotion: false)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(selection.selectedDate == original)
+            slide.receive(WeekSwipeGesture(id: id, phase: .ended, translation: distance, velocity: velocity),
+                          width: 752, selection: selection, state: store.state, reduceMotion: false)
+            try await Task.sleep(for: .milliseconds(40))
+            #expect(slide.drag?.settling == true, "The neighboring week must settle from the finger position")
+            try await Task.sleep(for: .milliseconds(450))
+            #expect(slide.drag == nil && slide.translation == 0 && selection.selectedDate != original)
         }
         #expect(selection.selectedDate == monday)
         #expect(try Data(contentsOf: path.appendingPathComponent("library.json")) == before)

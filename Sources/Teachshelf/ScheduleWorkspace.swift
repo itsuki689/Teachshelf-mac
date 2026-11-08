@@ -70,6 +70,7 @@ private struct ScheduleContent: View {
             ScheduleEventEditing.clearLockedSelection(in: store, fixedEditing: adjusting)
         }
         .onChange(of: adjusting) { _, enabled in ScheduleEventEditing.clearLockedSelection(in: store, fixedEditing: enabled) }
+        .onChange(of: panel != nil) { _, presented in if presented { weekSlide.finish() } }
         .onChange(of: selection.mode) { _, mode in savedMode = mode.rawValue }
         .onChange(of: store.state) { _, state in selection.reconcile(state) }
     }

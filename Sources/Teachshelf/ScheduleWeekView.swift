@@ -75,26 +75,25 @@ struct ScheduleWeekView: View {
             ScheduleWeekView(selection: previous, adjusting: .constant(adjusting),
                              onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, staticPreview: true)
         }
-        .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset, speed in
-            guard selection.mode == .week else { return }
-            weekSlide.shift(offset, selection: selection, state: store.state, reduceMotion: reduceMotion, swipeSpeed: speed)
+        .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { event, width in
+            weekSlide.receive(event, width: width, selection: selection, state: store.state, reduceMotion: reduceMotion)
         })
         .focusable().focusEffectDisabled().focused($keyboardFocused)
         .onKeyPress(phases: [.down, .repeat], action: handleKey)
         .onExitCommand {
-            cancelledDrag = true; creation = nil; cancelDrag()
+            weekSlide.finish(); cancelledDrag = true; creation = nil; cancelDrag()
         }
         .onDisappear { weekSlide.finish(); drag = nil; resize = nil; creation = nil; selection.timePreview = nil }
-        .onChange(of: adjusting) { _, _ in cancelDrag() }
+        .onChange(of: adjusting) { _, _ in weekSlide.finish(); cancelDrag() }
         .onChange(of: selection.selectedDate) { _, _ in weekSlide.reconcile(selection); cancelDrag(); creation = nil }
         .onChange(of: selection.floatingWeek) { _, _ in weekSlide.reconcile(selection) }
         .onChange(of: store.state) { _, _ in weekSlide.finish() }
         .onChange(of: reduceMotion) { _, value in if value { weekSlide.finish() } }
-        .onChange(of: selection.termID) { _, _ in cancelDrag(); creation = nil }
-        .onChange(of: selection.courseID) { _, _ in cancelDrag(); creation = nil }
-        .onChange(of: selection.showsCourses) { _, _ in cancelDrag() }
-        .onChange(of: selection.showsTasks) { _, _ in cancelDrag() }
-        .onChange(of: selection.planFilter) { _, _ in cancelDrag(); creation = nil }
+        .onChange(of: selection.termID) { _, _ in weekSlide.finish(); cancelDrag(); creation = nil }
+        .onChange(of: selection.courseID) { _, _ in weekSlide.finish(); cancelDrag(); creation = nil }
+        .onChange(of: selection.showsCourses) { _, _ in weekSlide.finish(); cancelDrag() }
+        .onChange(of: selection.showsTasks) { _, _ in weekSlide.finish(); cancelDrag() }
+        .onChange(of: selection.planFilter) { _, _ in weekSlide.finish(); cancelDrag(); creation = nil }
         .onChange(of: scenePhase) { _, value in
             if value != .active { weekSlide.finish(); cancelDrag(); creation = nil }
         }

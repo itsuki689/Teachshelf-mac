@@ -12,10 +12,10 @@ import TeachshelfCore
                 result = tracker.read(x: 16 * direction * (inverted ? 1 : -1), y: 0,
                                       phase: index == 0 ? .began : .changed, momentum: [], precise: true,
                                       inverted: inverted, timestamp: 10 + Double(index) * interval)
-                if index < 3 { #expect(result.weekOffset == nil && result.horizontalSpeed == nil) }
+                #expect(result.horizontal?.translation == 16 * direction * CGFloat(index + 1))
+                #expect(result.horizontal?.phase == (index == 0 ? .began : .changed))
             }
-            #expect(result.weekOffset == (direction < 0 ? 1 : -1))
-            return try #require(result.horizontalSpeed)
+            return abs(try #require(result.horizontal?.velocity))
         }
         for direction: CGFloat in [-1, 1] {
             let fast = try speed(interval: 0.01, direction: direction, inverted: true)
@@ -34,20 +34,23 @@ import TeachshelfCore
         _ = read(-10, 1.02, .changed)
         // A flick after a pause uses recent movement, not time spent stationary.
         let flick = read(-40, 2, .changed)
-        let flickSpeed = try #require(flick.horizontalSpeed)
-        #expect(flick.weekOffset == 1 && flickSpeed > 1500)
+        let flickSpeed = try #require(flick.horizontal?.velocity)
+        #expect(flick.horizontal?.translation == -65 && flickSpeed < -1500)
         let momentum = read(-200, 2.01, [], momentum: .began)
-        #expect(momentum.weekOffset == nil && momentum.horizontalSpeed == nil)
+        #expect(momentum.horizontal?.phase == .ended && momentum.horizontal?.translation == -65)
+        #expect(read(-200, 2.02, [], momentum: .changed).horizontal == nil)
         _ = read(20, 3, .began)
         let slow = read(45, 3.15, .changed)
-        let slowSpeed = try #require(slow.horizontalSpeed)
-        #expect(slow.weekOffset == -1 && slowSpeed < 500)
-        _ = read(20, 4, .cancelled)
-        #expect(read(80, 4.01, .changed).horizontalSpeed == nil)
+        let slowSpeed = try #require(slow.horizontal?.velocity)
+        #expect(slow.horizontal?.translation == 65 && slowSpeed < 500)
+        #expect(read(0, 3.5, .ended).horizontal?.velocity == 0) // Holding still removes flick velocity.
+        _ = read(20, 4, .began)
+        #expect(read(0, 4.01, .cancelled).horizontal?.phase == .cancelled)
+        #expect(read(80, 4.02, .changed).horizontal == nil)
         for badTime in [Double.nan, 1, 0.5] {
             _ = read(-20, 1, .began)
             let invalid = read(-45, badTime, .changed)
-            #expect(invalid.weekOffset == 1 && invalid.horizontalSpeed == nil)
+            #expect(invalid.horizontal?.translation == -65 && invalid.horizontal?.velocity == 0)
         }
     }
 
@@ -111,19 +114,24 @@ import TeachshelfCore
     }
 
     private final class FlippedDocument: NSView { override var isFlipped: Bool { true } }
-    @Test func leftAndRightAdvanceOneWeekWithEitherNaturalScrollSetting() {
+    @Test func horizontalContactReportsMovementAndOneReleaseBeforeIgnoringMomentum() throws {
         for inverted in [true, false] {
             var tracker = WeekSwipeTracker()
             let sign: CGFloat = inverted ? 1 : -1
-            #expect(tracker.read(x: -20 * sign, y: 1, phase: .began, momentum: [], precise: true, inverted: inverted).weekOffset == nil)
-            #expect(tracker.read(x: -45 * sign, y: 1, phase: .changed, momentum: [], precise: true, inverted: inverted).weekOffset == 1)
-            #expect(tracker.read(x: -400 * sign, y: 0, phase: .changed, momentum: [], precise: true, inverted: inverted).weekOffset == nil)
-            #expect(tracker.read(x: 0, y: 0, phase: .ended, momentum: [], precise: true, inverted: inverted).consumesEvent)
+            #expect(tracker.read(x: -3 * sign, y: 1, phase: .began, momentum: [], precise: true, inverted: inverted).horizontal == nil)
+            let began = try #require(tracker.read(x: -17 * sign, y: 1, phase: .changed, momentum: [], precise: true, inverted: inverted).horizontal)
+            #expect(began.phase == .began && began.translation == -20)
+            let moved = try #require(tracker.read(x: -400 * sign, y: 0, phase: .changed, momentum: [], precise: true, inverted: inverted).horizontal)
+            #expect(moved.id == began.id && moved.phase == .changed && moved.translation == -420)
+            let released = tracker.read(x: 0, y: 0, phase: .ended, momentum: [], precise: true, inverted: inverted)
+            #expect(released.consumesEvent && released.horizontal?.phase == .ended && released.horizontal?.id == began.id)
+            #expect(tracker.read(x: 0, y: 0, phase: .ended, momentum: [], precise: true, inverted: inverted).horizontal == nil)
             for phase in [NSEvent.Phase.began, .changed, .ended] {
                 let result = tracker.read(x: -100 * sign, y: 0, phase: [], momentum: phase, precise: true, inverted: inverted)
-                #expect(result.weekOffset == nil && result.consumesEvent)
+                #expect(result.horizontal == nil && result.consumesEvent)
             }
-            #expect(tracker.read(x: 65 * sign, y: 0, phase: .began, momentum: [], precise: true, inverted: inverted).weekOffset == -1)
+            let next = tracker.read(x: 65 * sign, y: 0, phase: .began, momentum: [], precise: true, inverted: inverted).horizontal
+            #expect(next?.translation == 65 && next?.phase == .began && next?.id != began.id)
         }
     }
 
@@ -134,22 +142,22 @@ import TeachshelfCore
         }
         #expect(!read(3, 20, .began).consumesEvent)
         #expect(!read(-120, 0, .changed).consumesEvent) // Direction remains vertical for this gesture.
-        #expect(read(0, 0, .ended).weekOffset == nil)
-        #expect(read(-20, 1, .began).weekOffset == nil)
-        #expect(read(0, 0, .ended).weekOffset == nil)
-        #expect(read(-20, 1, .began).weekOffset == nil)
-        #expect(read(-100, 0, .cancelled).weekOffset == nil)
-        #expect(read(-100, 0, .changed).weekOffset == nil)
-        #expect(read(-200, 0, []).weekOffset == nil)
-        #expect(read(-200, 0, .began, precise: false).weekOffset == nil)
+        #expect(read(0, 0, .ended).horizontal == nil)
+        #expect(read(-3, 1, .began).horizontal == nil)
+        #expect(read(0, 0, .ended).horizontal == nil)
+        #expect(read(-20, 1, .began).horizontal?.phase == .began)
+        #expect(read(-100, 0, .cancelled).horizontal?.phase == .cancelled)
+        #expect(read(-100, 0, .changed).horizontal == nil)
+        #expect(read(-200, 0, []).horizontal == nil)
+        #expect(read(-200, 0, .began, precise: false).horizontal == nil)
     }
 
     @Test func diagonalNoiseWaitsForClearDirectionAndReversingBeforeThresholdDoesNotNavigate() {
         var tracker = WeekSwipeTracker()
         #expect(!tracker.read(x: -15, y: 14, phase: .began, momentum: [], precise: true, inverted: true).consumesEvent)
-        #expect(tracker.read(x: -25, y: 0, phase: .changed, momentum: [], precise: true, inverted: true).weekOffset == nil)
-        #expect(tracker.read(x: 35, y: 0, phase: .changed, momentum: [], precise: true, inverted: true).weekOffset == nil)
-        #expect(tracker.read(x: 0, y: 0, phase: .ended, momentum: [], precise: true, inverted: true).weekOffset == nil)
+        #expect(tracker.read(x: -25, y: 0, phase: .changed, momentum: [], precise: true, inverted: true).horizontal?.phase == .began)
+        #expect(tracker.read(x: 35, y: 0, phase: .changed, momentum: [], precise: true, inverted: true).horizontal?.translation == -5)
+        #expect(tracker.read(x: 0, y: 0, phase: .ended, momentum: [], precise: true, inverted: true).horizontal?.translation == -5)
     }
 
     @Test func nativeAdapterRestrictsSwipesToCanvasAndLeavesLibraryAndFiltersUntouched() async throws {
@@ -170,21 +178,27 @@ import TeachshelfCore
         selection.courseID = course.id; selection.planFilter = .pending
         let original = state
         let slide = ScheduleWeekSlide()
-        view.onShift = { offset, speed in
-            slide.shift(offset, selection: selection, state: state, reduceMotion: false, swipeSpeed: speed)
+        var phases: [WeekSwipeGesture.Phase] = []
+        view.onSwipe = { swipe, width in
+            phases.append(swipe.phase)
+            slide.receive(swipe, width: width, selection: selection, state: state, reduceMotion: false)
         }
         let event = TrackpadEvent()
         event.target = window
         event.point = NSPoint(x: 200, y: 200)
         event.dx = -20; event.time = 1
         #expect(view.handle(event) == nil)
-        event.dx = -50; event.time = 1.03; event.touchPhase = .changed
+        event.dx = -170; event.time = 1.03; event.touchPhase = .changed
         #expect(view.handle(event) == nil)
-        let fastDuration = try #require(slide.outgoing?.duration)
-        #expect(fastDuration < 0.24)
+        #expect(slide.translation == -190 && selection.selectedDate == date)
+        event.dx = 0; event.time = 1.08; event.touchPhase = .ended
+        #expect(view.handle(event) == nil)
         #expect(selection.selectedDate == calendar.date(byAdding: .day, value: 7, to: date))
-        event.point = NSPoint(x: 650, y: 200) // Right inspector.
+        event.touchPhase = .began; event.dx = 20; event.time = 2
+        #expect(view.handle(event) == nil)
+        event.point = NSPoint(x: 650, y: 200) // Leaving the canvas cancels the drag.
         #expect(view.handle(event) != nil)
+        #expect(phases.last == .cancelled)
         event.point = NSPoint(x: 200, y: 200)
         event.keys = .command
         #expect(view.handle(event) != nil)
@@ -204,12 +218,18 @@ import TeachshelfCore
         #expect(selection.courseID == course.id && selection.planFilter == .pending)
         #expect(state == original)
         #expect(view.hitTest(NSPoint(x: 100, y: 100)) == nil)
-        event.touchPhase = .began; event.dx = 20; event.time = 2
+        event.touchPhase = .began; event.dx = 20; event.time = 3
         #expect(view.handle(event) == nil)
-        event.touchPhase = .changed; event.dx = 50; event.time = 2.15
+        event.touchPhase = .changed; event.dx = 180; event.time = 3.15
+        #expect(view.handle(event) == nil)
+        event.touchPhase = .ended; event.dx = 0; event.time = 3.2
         #expect(view.handle(event) == nil)
         #expect(selection.selectedDate == date)
-        #expect(try #require(slide.outgoing?.duration) > fastDuration)
+        event.touchPhase = .began; event.dx = -80; event.time = 4
+        #expect(view.handle(event) == nil)
+        view.isEnabled = false
+        await Task.yield()
+        #expect(phases.last == .cancelled && selection.selectedDate == date)
         view.removeFromSuperview()
         #expect(view.handle(event) != nil)
     }

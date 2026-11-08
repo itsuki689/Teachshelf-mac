@@ -3,12 +3,12 @@ import SwiftUI
 
 struct ScheduleWeekSwipe: NSViewRepresentable {
     let isEnabled: Bool
-    let onShift: (Int, Double?) -> Void
+    let onSwipe: (WeekSwipeGesture, CGFloat) -> Void
 
     func makeNSView(context: Context) -> WeekSwipeView { WeekSwipeView() }
     func updateNSView(_ view: WeekSwipeView, context: Context) {
         view.isEnabled = isEnabled
-        view.onShift = onShift
+        view.onSwipe = onSwipe
     }
     static func dismantleNSView(_ view: WeekSwipeView, coordinator: ()) { view.stopMonitoring() }
 }
@@ -30,14 +30,22 @@ struct ScheduleHierarchySwipe: NSViewRepresentable {
     static func dismantleNSView(_ view: WeekSwipeView, coordinator: ()) { view.stopMonitoring() }
 }
 
-/// Lock one axis and permit at most one navigation per touch gesture, including momentum.
+struct WeekSwipeGesture {
+    enum Phase { case began, changed, ended, cancelled }
+    let id: UUID
+    let phase: Phase
+    let translation: CGFloat
+    /// Signed finger velocity in points per second; momentum is excluded.
+    let velocity: Double
+}
+
+/// Lock one axis. Horizontal navigation is decided by the pager on release;
+/// vertical navigation still permits one level change per touch gesture.
 struct WeekSwipeTracker {
     struct Result {
         var consumesEvent = false
-        var weekOffset: Int?
         var levelOffset: Int?
-        /// Recent horizontal finger speed in points per second, before momentum.
-        var horizontalSpeed: Double?
+        var horizontal: WeekSwipeGesture?
     }
     private enum Axis { case undecided, horizontal, vertical }
     private var axis = Axis.undecided
@@ -51,21 +59,43 @@ struct WeekSwipeTracker {
     private var y: CGFloat = 0
     private struct Sample { let time: TimeInterval; let position: CGFloat }
     private var samples: [Sample] = []
+    private var gestureID = UUID()
+    private var horizontalStarted = false
 
     mutating func reset() { self = Self() }
+
+    mutating func cancel() -> WeekSwipeGesture? {
+        let event = active && horizontalStarted
+            ? WeekSwipeGesture(id: gestureID, phase: .cancelled, translation: x, velocity: 0) : nil
+        reset()
+        return event
+    }
 
     mutating func read(x deltaX: CGFloat, y deltaY: CGFloat, phase: NSEvent.Phase,
                        momentum: NSEvent.Phase, precise: Bool, inverted: Bool,
                        horizontal: Bool = true, up: Bool = false, down: Bool = false,
                        timestamp: TimeInterval? = nil) -> Result {
-        guard precise, deltaX.isFinite, deltaY.isFinite else { reset(); return Result() }
-        if !momentum.isEmpty { return Result(consumesEvent: consumesAxis) }
-        if phase.contains(.cancelled) { reset(); return Result() }
+        guard precise, deltaX.isFinite, deltaY.isFinite else { return Result(horizontal: cancel()) }
+        if phase.contains(.cancelled) {
+            let consumed = consumesAxis
+            return Result(consumesEvent: consumed, horizontal: cancel())
+        }
+        if !momentum.isEmpty {
+            var result = Result(consumesEvent: consumesAxis)
+            // Some event streams enter momentum without a separate contact-end
+            // event. Release once using contact samples, never the inertia delta.
+            if active, horizontalStarted {
+                result.horizontal = WeekSwipeGesture(id: gestureID, phase: .ended, translation: x,
+                                                     velocity: recordSpeed(delta: 0, timestamp: timestamp) ?? 0)
+                active = false
+            }
+            return result
+        }
         if phase.contains(.began) {
             reset(); active = true
             permitsHorizontal = horizontal; permitsUp = up; permitsDown = down
         }
-        guard active else { return Result() }
+        guard active, !phase.isEmpty else { return Result() }
         // Normalize to finger movement so left/right keep their meaning with
         // either setting of macOS natural scrolling.
         let fingerDeltaX = inverted ? deltaX : -deltaX
@@ -80,10 +110,10 @@ struct WeekSwipeTracker {
             }
         }
         var result = Result(consumesEvent: consumesAxis)
-        if axis == .horizontal, consumesAxis, !triggered, abs(x) >= 60 {
-            triggered = true
-            result.weekOffset = x < 0 ? 1 : -1
-            result.horizontalSpeed = speed
+        if axis == .horizontal, consumesAxis {
+            let stage: WeekSwipeGesture.Phase = phase.contains(.ended) ? .ended : (horizontalStarted ? .changed : .began)
+            result.horizontal = WeekSwipeGesture(id: gestureID, phase: stage, translation: x, velocity: speed ?? 0)
+            horizontalStarted = true
         }
         if axis == .vertical, consumesAxis, !triggered, abs(y) >= 70,
            (y < 0 ? permitsUp : permitsDown) {
@@ -112,13 +142,13 @@ struct WeekSwipeTracker {
             samples.removeFirst()
         }
         guard let first = samples.first else { return nil }
-        return abs(Double(x - first.position)) / max(timestamp - first.time, 0.001)
+        return Double(x - first.position) / max(timestamp - first.time, 0.001)
     }
 }
 
 final class WeekSwipeView: NSView {
-    var isEnabled = true { didSet { if !isEnabled { tracker.reset() } } }
-    var onShift: ((Int, Double?) -> Void)?
+    var isEnabled = true { didSet { if !isEnabled { cancelTracking(deferred: true) } } }
+    var onSwipe: ((WeekSwipeGesture, CGFloat) -> Void)?
     var onLevel: ((Int) -> Void)?
     var handlesHorizontal = true
     var allowsUp = false
@@ -146,7 +176,7 @@ final class WeekSwipeView: NSView {
               NSEvent.pressedMouseButtons == 0,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
               bounds.contains(convert(event.locationInWindow, from: nil)) else {
-            tracker.reset()
+            cancelTracking()
             return event
         }
         let result = tracker.read(x: event.scrollingDeltaX, y: event.scrollingDeltaY,
@@ -155,7 +185,7 @@ final class WeekSwipeView: NSView {
                                   horizontal: handlesHorizontal,
                                   up: allowsUp && (!requiresBottomEdge || !event.phase.contains(.began) || isAtBottom(event)), down: allowsDown,
                                   timestamp: event.timestamp)
-        if let offset = result.weekOffset { onShift?(offset, result.horizontalSpeed) }
+        if let swipe = result.horizontal { onSwipe?(swipe, bounds.width) }
         if let offset = result.levelOffset { onLevel?(offset) }
         return result.consumesEvent ? nil : event
     }
@@ -178,7 +208,15 @@ final class WeekSwipeView: NSView {
     func stopMonitoring() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        tracker.reset()
+        cancelTracking(deferred: true)
+    }
+
+    private func cancelTracking(deferred: Bool = false) {
+        guard let cancellation = tracker.cancel(), let onSwipe else { return }
+        let width = bounds.width
+        // updateNSView/dismantleNSView must not publish SwiftUI state inline.
+        if deferred { Task { @MainActor in onSwipe(cancellation, width) } }
+        else { onSwipe(cancellation, width) }
     }
 
     deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
