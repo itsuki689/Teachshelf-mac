@@ -5,6 +5,45 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor @Suite(.serialized) struct ScheduleWeekSurfaceTests {
+    @Test func neighboringWeeksStayInsideTheCanvasDuringDragAndSettlement() async throws {
+        let fixture = Fixture(sidebarWidth: 160); defer { fixture.close() }
+        try await fixture.ready()
+        let view = fixture.view
+        _ = view.begin(origin: fixture.selection, before: fixture.neighbor(-1), after: fixture.neighbor(1))
+        func checkMargins(_ name: String) throws {
+            let container = try #require(fixture.window.contentView)
+            container.layoutSubtreeIfNeeded(); fixture.window.displayIfNeeded(); CATransaction.flush()
+            let root = try #require(container.layer)
+            let bitmap = try #require(CGContext(data: nil, width: 1120, height: 600, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            (root.presentation() ?? root).render(in: bitmap)
+            let image = NSBitmapImageRep(cgImage: try #require(bitmap.makeImage()))
+            let center = try #require(image.colorAt(x: 560, y: 300)?.usingColorSpace(.deviceRGB))
+            #expect(center.redComponent < 0.5, "The moving page must actually be present in the captured frame")
+            for x in [0, 80, 159, 960, 1040, 1119] {
+                for y in [0, 150, 300, 599] {
+                    let color = try #require(image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                    #expect(color.redComponent > 0.99 && color.greenComponent > 0.99 && color.blueComponent > 0.99,
+                            "\(name): a neighboring week leaked into a sidebar at \(x), \(y)")
+                }
+            }
+            if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"] {
+                try image.representation(using: .png, properties: [:])?.write(to:
+                    URL(fileURLWithPath: output).appendingPathComponent("clipped-\(name).png"))
+            }
+        }
+        for direction in [-1.0, 1.0] {
+            view.move(to: direction * 240); CATransaction.flush()
+            try await Task.sleep(for: .milliseconds(30))
+            try checkMargins("drag-\(direction)")
+            view.settle(to: direction * 800, velocity: direction * 1200, duration: 0.3) {}
+            try await Task.sleep(for: .milliseconds(70))
+            try checkMargins("settle-\(direction)")
+            view.stop()
+            _ = view.begin(origin: fixture.selection, before: fixture.neighbor(-1), after: fixture.neighbor(1))
+        }
+    }
+
     @Test func compositorSettlesWhileTheMainThreadIsBusyWithoutRenderingAgain() async throws {
         let fixture = Fixture(); defer { fixture.close() }
         try await fixture.ready()
@@ -75,10 +114,18 @@ import TeachshelfCore
         let window: NSWindow
         let view = WeekMotionView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let selection = ScheduleSelection()
-        init() {
+        init(sidebarWidth: CGFloat = 0) {
             _ = NSApplication.shared
-            window = NSWindow(contentRect: view.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = view; window.orderFront(nil)
+            let size = NSRect(x: 0, y: 0, width: view.bounds.width + sidebarWidth * 2, height: view.bounds.height)
+            window = NSWindow(contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            if sidebarWidth > 0 {
+                let container = NSView(frame: size); container.wantsLayer = true
+                container.layer?.backgroundColor = NSColor.white.cgColor
+                view.setFrameOrigin(NSPoint(x: sidebarWidth, y: 0)); container.addSubview(view)
+                window.contentView = container
+            } else { window.contentView = view }
+            window.orderFront(nil)
             view.layoutSubtreeIfNeeded(); configure()
         }
         func configure(minute: Int = 1) {

@@ -97,6 +97,9 @@ struct ScheduleWeekSurface: NSViewRepresentable {
         super.init(frame: frame)
         let root = CALayer(); root.isGeometryFlipped = true; root.masksToBounds = true
         layer = root; wantsLayer = true
+        // AppKit owns the backing layer's clipping. Its macOS 14+ default is
+        // false and can overwrite masksToBounds when the view joins a window.
+        clipsToBounds = true
         strip.isHidden = true; root.addSublayer(strip)
         for tile in tiles { tile.contentsGravity = .resize; strip.addSublayer(tile) }
         setAccessibilityElement(false)

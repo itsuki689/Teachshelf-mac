@@ -78,6 +78,7 @@ struct ScheduleWeekView: View {
                                     theme: theme, adjusting: adjusting, date: context.date)
             }
         }
+        .clipped()
         .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { event, width in
             weekSlide.receive(event, width: width, selection: selection, state: store.state, reduceMotion: reduceMotion)
         })

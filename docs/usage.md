@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [AI 助手](AI.md) · [MCP 接口](MCP.md) · [备份恢复](backup-restore.md)
 
-本文说明 1.18.21（109）的使用行为。版本验收记录见 [历史记录](validation-history.md)。
+本文说明 1.18.22（110）的使用行为。版本验收记录见 [历史记录](validation-history.md)。
 
 ## 功能概览
 
