@@ -4,6 +4,53 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor struct ScheduleWeekSwipeTests {
+    @Test func sameDistanceProducesFasterSpeedWithShorterEventIntervalsInBothDirections() throws {
+        func speed(interval: TimeInterval, direction: CGFloat, inverted: Bool) throws -> Double {
+            var tracker = WeekSwipeTracker()
+            var result = WeekSwipeTracker.Result()
+            for index in 0..<4 {
+                result = tracker.read(x: 16 * direction * (inverted ? 1 : -1), y: 0,
+                                      phase: index == 0 ? .began : .changed, momentum: [], precise: true,
+                                      inverted: inverted, timestamp: 10 + Double(index) * interval)
+                if index < 3 { #expect(result.weekOffset == nil && result.horizontalSpeed == nil) }
+            }
+            #expect(result.weekOffset == (direction < 0 ? 1 : -1))
+            return try #require(result.horizontalSpeed)
+        }
+        for direction: CGFloat in [-1, 1] {
+            let fast = try speed(interval: 0.01, direction: direction, inverted: true)
+            let slow = try speed(interval: 0.08, direction: direction, inverted: true)
+            #expect(fast > slow * 4 && slow > 0)
+            #expect(try speed(interval: 0.01, direction: direction, inverted: false) == fast)
+        }
+    }
+
+    @Test func pausesMomentumAndInvalidTimestampsCannotLeakAnEarlierSpeed() throws {
+        var tracker = WeekSwipeTracker()
+        func read(_ x: CGFloat, _ time: TimeInterval, _ phase: NSEvent.Phase, momentum: NSEvent.Phase = []) -> WeekSwipeTracker.Result {
+            tracker.read(x: x, y: 0, phase: phase, momentum: momentum, precise: true, inverted: true, timestamp: time)
+        }
+        _ = read(-15, 1, .began)
+        _ = read(-10, 1.02, .changed)
+        // A flick after a pause uses recent movement, not time spent stationary.
+        let flick = read(-40, 2, .changed)
+        let flickSpeed = try #require(flick.horizontalSpeed)
+        #expect(flick.weekOffset == 1 && flickSpeed > 1500)
+        let momentum = read(-200, 2.01, [], momentum: .began)
+        #expect(momentum.weekOffset == nil && momentum.horizontalSpeed == nil)
+        _ = read(20, 3, .began)
+        let slow = read(45, 3.15, .changed)
+        let slowSpeed = try #require(slow.horizontalSpeed)
+        #expect(slow.weekOffset == -1 && slowSpeed < 500)
+        _ = read(20, 4, .cancelled)
+        #expect(read(80, 4.01, .changed).horizontalSpeed == nil)
+        for badTime in [Double.nan, 1, 0.5] {
+            _ = read(-20, 1, .began)
+            let invalid = read(-45, badTime, .changed)
+            #expect(invalid.weekOffset == 1 && invalid.horizontalSpeed == nil)
+        }
+    }
+
     @Test func verticalGesturesChangeOneLevelWithEitherNaturalScrollSetting() {
         for inverted in [true, false] {
             var tracker = WeekSwipeTracker()
@@ -122,12 +169,19 @@ import TeachshelfCore
         var state = LibraryState(); state.courses = [course]
         selection.courseID = course.id; selection.planFilter = .pending
         let original = state
-        view.onShift = { selection.shift($0, in: state) }
+        let slide = ScheduleWeekSlide()
+        view.onShift = { offset, speed in
+            slide.shift(offset, selection: selection, state: state, reduceMotion: false, swipeSpeed: speed)
+        }
         let event = TrackpadEvent()
         event.target = window
         event.point = NSPoint(x: 200, y: 200)
-        event.dx = -70
+        event.dx = -20; event.time = 1
         #expect(view.handle(event) == nil)
+        event.dx = -50; event.time = 1.03; event.touchPhase = .changed
+        #expect(view.handle(event) == nil)
+        let fastDuration = try #require(slide.outgoing?.duration)
+        #expect(fastDuration < 0.24)
         #expect(selection.selectedDate == calendar.date(byAdding: .day, value: 7, to: date))
         event.point = NSPoint(x: 650, y: 200) // Right inspector.
         #expect(view.handle(event) != nil)
@@ -150,6 +204,12 @@ import TeachshelfCore
         #expect(selection.courseID == course.id && selection.planFilter == .pending)
         #expect(state == original)
         #expect(view.hitTest(NSPoint(x: 100, y: 100)) == nil)
+        event.touchPhase = .began; event.dx = 20; event.time = 2
+        #expect(view.handle(event) == nil)
+        event.touchPhase = .changed; event.dx = 50; event.time = 2.15
+        #expect(view.handle(event) == nil)
+        #expect(selection.selectedDate == date)
+        #expect(try #require(slide.outgoing?.duration) > fastDuration)
         view.removeFromSuperview()
         #expect(view.handle(event) != nil)
     }
@@ -167,6 +227,7 @@ import TeachshelfCore
         var dx: CGFloat = 0
         var dy: CGFloat = 0
         var touchPhase: NSEvent.Phase = .began
+        var time: TimeInterval = 1
         var keys: NSEvent.ModifierFlags = []
         override var type: NSEvent.EventType { .scrollWheel }
         override var window: NSWindow? { target }
@@ -174,6 +235,7 @@ import TeachshelfCore
         override var scrollingDeltaX: CGFloat { dx }
         override var scrollingDeltaY: CGFloat { dy }
         override var phase: NSEvent.Phase { touchPhase }
+        override var timestamp: TimeInterval { time }
         override var momentumPhase: NSEvent.Phase { [] }
         override var hasPreciseScrollingDeltas: Bool { true }
         override var isDirectionInvertedFromDevice: Bool { true }

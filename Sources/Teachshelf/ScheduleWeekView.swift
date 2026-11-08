@@ -75,9 +75,9 @@ struct ScheduleWeekView: View {
             ScheduleWeekView(selection: previous, adjusting: .constant(adjusting),
                              onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, staticPreview: true)
         }
-        .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset in
+        .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { offset, speed in
             guard selection.mode == .week else { return }
-            weekSlide.shift(offset, selection: selection, state: store.state, reduceMotion: reduceMotion)
+            weekSlide.shift(offset, selection: selection, state: store.state, reduceMotion: reduceMotion, swipeSpeed: speed)
         })
         .focusable().focusEffectDisabled().focused($keyboardFocused)
         .onKeyPress(phases: [.down, .repeat], action: handleKey)

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ScheduleWeekSwipe: NSViewRepresentable {
     let isEnabled: Bool
-    let onShift: (Int) -> Void
+    let onShift: (Int, Double?) -> Void
 
     func makeNSView(context: Context) -> WeekSwipeView { WeekSwipeView() }
     func updateNSView(_ view: WeekSwipeView, context: Context) {
@@ -36,6 +36,8 @@ struct WeekSwipeTracker {
         var consumesEvent = false
         var weekOffset: Int?
         var levelOffset: Int?
+        /// Recent horizontal finger speed in points per second, before momentum.
+        var horizontalSpeed: Double?
     }
     private enum Axis { case undecided, horizontal, vertical }
     private var axis = Axis.undecided
@@ -47,12 +49,15 @@ struct WeekSwipeTracker {
     private var permitsDown = false
     private var x: CGFloat = 0
     private var y: CGFloat = 0
+    private struct Sample { let time: TimeInterval; let position: CGFloat }
+    private var samples: [Sample] = []
 
     mutating func reset() { self = Self() }
 
     mutating func read(x deltaX: CGFloat, y deltaY: CGFloat, phase: NSEvent.Phase,
                        momentum: NSEvent.Phase, precise: Bool, inverted: Bool,
-                       horizontal: Bool = true, up: Bool = false, down: Bool = false) -> Result {
+                       horizontal: Bool = true, up: Bool = false, down: Bool = false,
+                       timestamp: TimeInterval? = nil) -> Result {
         guard precise, deltaX.isFinite, deltaY.isFinite else { reset(); return Result() }
         if !momentum.isEmpty { return Result(consumesEvent: consumesAxis) }
         if phase.contains(.cancelled) { reset(); return Result() }
@@ -63,8 +68,10 @@ struct WeekSwipeTracker {
         guard active else { return Result() }
         // Normalize to finger movement so left/right keep their meaning with
         // either setting of macOS natural scrolling.
-        x += inverted ? deltaX : -deltaX
+        let fingerDeltaX = inverted ? deltaX : -deltaX
+        x += fingerDeltaX
         y += inverted ? deltaY : -deltaY
+        let speed = recordSpeed(delta: fingerDeltaX, timestamp: timestamp)
         if axis == .undecided {
             if abs(x) >= 8 && abs(x) > abs(y) * 1.4 {
                 axis = .horizontal; consumesAxis = permitsHorizontal
@@ -76,6 +83,7 @@ struct WeekSwipeTracker {
         if axis == .horizontal, consumesAxis, !triggered, abs(x) >= 60 {
             triggered = true
             result.weekOffset = x < 0 ? 1 : -1
+            result.horizontalSpeed = speed
         }
         if axis == .vertical, consumesAxis, !triggered, abs(y) >= 70,
            (y < 0 ? permitsUp : permitsDown) {
@@ -85,11 +93,32 @@ struct WeekSwipeTracker {
         if phase.contains(.ended) { active = false }
         return result
     }
+
+    private mutating func recordSpeed(delta: CGFloat, timestamp: TimeInterval?) -> Double? {
+        guard let timestamp, timestamp.isFinite, timestamp >= 0,
+              samples.last.map({ timestamp > $0.time }) ?? true else {
+            samples.removeAll(keepingCapacity: true)
+            return nil
+        }
+        // A new contact (or a pause) has no previous event interval. Estimate its
+        // first sample at 60 Hz, then use the actual monotonic event timestamps.
+        if samples.isEmpty || timestamp - samples.last!.time > 0.16 {
+            samples = [Sample(time: timestamp - 1 / 60.0, position: x - delta)]
+        }
+        samples.append(Sample(time: timestamp, position: x))
+        // Keep an anchor just before the recent 100 ms, rather than averaging
+        // over the whole gesture and letting an earlier pause dilute a flick.
+        while samples.count > 2 && (samples[1].time < timestamp - 0.1 || samples.count > 32) {
+            samples.removeFirst()
+        }
+        guard let first = samples.first else { return nil }
+        return abs(Double(x - first.position)) / max(timestamp - first.time, 0.001)
+    }
 }
 
 final class WeekSwipeView: NSView {
     var isEnabled = true { didSet { if !isEnabled { tracker.reset() } } }
-    var onShift: ((Int) -> Void)?
+    var onShift: ((Int, Double?) -> Void)?
     var onLevel: ((Int) -> Void)?
     var handlesHorizontal = true
     var allowsUp = false
@@ -124,8 +153,9 @@ final class WeekSwipeView: NSView {
                                   phase: event.phase, momentum: event.momentumPhase,
                                   precise: event.hasPreciseScrollingDeltas, inverted: event.isDirectionInvertedFromDevice,
                                   horizontal: handlesHorizontal,
-                                  up: allowsUp && (!requiresBottomEdge || !event.phase.contains(.began) || isAtBottom(event)), down: allowsDown)
-        if let offset = result.weekOffset { onShift?(offset) }
+                                  up: allowsUp && (!requiresBottomEdge || !event.phase.contains(.began) || isAtBottom(event)), down: allowsDown,
+                                  timestamp: event.timestamp)
+        if let offset = result.weekOffset { onShift?(offset, result.horizontalSpeed) }
         if let offset = result.levelOffset { onLevel?(offset) }
         return result.consumesEvent ? nil : event
     }

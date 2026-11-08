@@ -5,6 +5,19 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor @Suite(.serialized) struct ScheduleWeekSlideTests {
+    @Test func fasterSwipesShortenTheSlideAndMissingSpeedKeepsTheButtonTiming() throws {
+        let selection = ScheduleSelection(), slide = ScheduleWeekSlide()
+        func duration(_ speed: Double?) throws -> TimeInterval {
+            slide.shift(1, selection: selection, state: LibraryState(), reduceMotion: false, swipeSpeed: speed)
+            return try #require(slide.outgoing?.duration)
+        }
+        let button = try duration(nil), fast = try duration(1800), slow = try duration(150)
+        #expect(fast < button && button < slow)
+        #expect(try duration(1) <= 0.42)
+        #expect(try duration(100_000) >= 0.14)
+        for missing in [0, -100, Double.nan, .infinity] { #expect(try duration(missing) == button) }
+    }
+
     @Test func bothDirectionsKeepAnIndependentOutgoingWeekAndIgnoreStaleCompletion() throws {
         let selection = ScheduleSelection(), slide = ScheduleWeekSlide(), state = LibraryState()
         selection.courseID = UUID(); selection.showsCourses = false; selection.planFilter = .pending
@@ -27,10 +40,10 @@ import TeachshelfCore
         let selection = ScheduleSelection(), slide = ScheduleWeekSlide()
         var state = LibraryState(); let original = selection.selectedDate
         state.animateWeekNavigation = false
-        slide.shift(1, selection: selection, state: state, reduceMotion: false)
+        slide.shift(1, selection: selection, state: state, reduceMotion: false, swipeSpeed: 2000)
         #expect(slide.outgoing == nil && selection.selectedDate > original)
         state.animateWeekNavigation = true
-        slide.shift(-1, selection: selection, state: state, reduceMotion: true)
+        slide.shift(-1, selection: selection, state: state, reduceMotion: true, swipeSpeed: 150)
         #expect(slide.outgoing == nil && selection.selectedDate == original)
         let term = TimetableTerm(name: "未定日期", weekCount: 2)
         state.timetableTerms = [term]; selection.setTerm(term.id, in: state)
@@ -71,8 +84,8 @@ import TeachshelfCore
             .environmentObject(store).environment(\.scenePhase, .active))
         window.contentView = host; window.orderFront(nil)
         try await Task.sleep(for: .milliseconds(150))
-        for offset in [1, -1] {
-            slide.shift(offset, selection: selection, state: store.state, reduceMotion: false)
+        for (offset, speed) in [(1, 150.0), (-1, 2000.0)] {
+            slide.shift(offset, selection: selection, state: store.state, reduceMotion: false, swipeSpeed: speed)
             try await Task.sleep(for: .milliseconds(80))
             #expect(slide.outgoing != nil, "The outgoing week must remain during the slide")
             if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"],
