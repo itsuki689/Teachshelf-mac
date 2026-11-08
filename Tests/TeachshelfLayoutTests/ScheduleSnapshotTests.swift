@@ -79,7 +79,14 @@ import TeachshelfCore
             selection.timePreview = PlanTimeRange(start: 600, end: 720)
             let preview = selection.timePreview
             try snapshot.copy(store: store, selection: selection, theme: AppTheme(hex: "#3B72B8", dark: scheme == .dark), at: monday, to: pasteboard)
-            #expect(pasteboard.data(forType: .png) == png)
+            let selectedPhoto = try #require(pasteboard.data(forType: .png))
+            let unchangedPhoto = try sameRenderedPixels(png, selectedPhoto)
+            if let output = ProcessInfo.processInfo.environment["TEACHSHELF_UI_QA"], !unchangedPhoto {
+                let folder = URL(fileURLWithPath: output)
+                try png.write(to: folder.appendingPathComponent("photo-expected-\(scheme).png"))
+                try pasteboard.data(forType: .png)?.write(to: folder.appendingPathComponent("photo-actual-\(scheme).png"))
+            }
+            #expect(unchangedPhoto)
             #expect(selection.selectedDate == tuesday)
             #expect(selection.selectedEventID == selectedID)
             #expect(selection.timePreview == preview)
@@ -95,6 +102,27 @@ import TeachshelfCore
         }
         #expect(try Data(contentsOf: path.appendingPathComponent("library.json")) == before)
         #expect(selection.selectedDate == monday)
+    }
+
+    private func sameRenderedPixels(_ first: Data, _ second: Data) throws -> Bool {
+        if first == second { return true }
+        let a = try #require(NSBitmapImageRep(data: first)), b = try #require(NSBitmapImageRep(data: second))
+        guard a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh, a.colorSpace == b.colorSpace,
+              a.bitsPerSample == 8, b.bitsPerSample == 8, a.bitsPerPixel == b.bitsPerPixel,
+              !a.isPlanar, !b.isPlanar, let firstPixels = a.bitmapData, let secondPixels = b.bitmapData else { return false }
+        // ImageRenderer can round antialiased edge pixels by one 8-bit level
+        // after another view is rasterized. Selection fills/borders exceed this.
+        let stride = a.bitsPerPixel / 8
+        for y in 0..<a.pixelsHigh {
+            for x in 0..<a.pixelsWide {
+                for channel in 0..<stride {
+                    let ca = firstPixels[y * a.bytesPerRow + x * stride + channel]
+                    let cb = secondPixels[y * b.bytesPerRow + x * stride + channel]
+                    if abs(Int(ca) - Int(cb)) > 1 { return false }
+                }
+            }
+        }
+        return true
     }
 
     @Test func unavailableCanvasKeepsThePreviousClipboard() throws {

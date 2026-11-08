@@ -11,9 +11,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.teachshelf.mac</string>
     <key>CFBundleVersion</key>
-    <string>108</string>
+    <string>109</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.18.20</string>
+    <string>1.18.21</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleIconFile</key>

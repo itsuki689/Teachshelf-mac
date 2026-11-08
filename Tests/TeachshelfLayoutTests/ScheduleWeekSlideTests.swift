@@ -131,7 +131,7 @@ import TeachshelfCore
         slide.shift(1, selection: selection, state: LibraryState(), reduceMotion: false)
         selection.setDate(selection.selectedDate.addingTimeInterval(86400))
         slide.reconcile(selection)
-        #expect(slide.outgoing == nil && slide.progress == 0)
+        #expect(slide.outgoing == nil && slide.translation == 0)
     }
 
     @Test func actualWeekCanvasAnimatesThenRemovesTheOldPageWithoutWritingLibrary() async throws {
@@ -155,7 +155,11 @@ import TeachshelfCore
             .background(Color(nsColor: .windowBackgroundColor))
             .environmentObject(store).environment(\.scenePhase, .active))
         window.contentView = host; window.orderFront(nil)
-        try await Task.sleep(for: .milliseconds(150))
+        for _ in 0..<100 {
+            if slide.surface?.isPrepared == true { break }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(slide.surface?.isPrepared == true)
         for offset in [1, -1] {
             slide.shift(offset, selection: selection, state: store.state, reduceMotion: false)
             try await Task.sleep(for: .milliseconds(80))

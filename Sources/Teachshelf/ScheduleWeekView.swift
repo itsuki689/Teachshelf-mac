@@ -17,6 +17,7 @@ struct ScheduleWeekView: View {
     /// A separate, noninteractive rendering keeps exported photos independent of selection.
     var snapshotDate: Date?
     var staticPreview = false
+    var previewDate: Date?
     var slide: ScheduleWeekSlide?
     @StateObject private var localSlide = ScheduleWeekSlide()
     @ViewState private var drag: WeekPlanDrag?
@@ -48,7 +49,7 @@ struct ScheduleWeekView: View {
                                                 sectionCount: sections, times: sectionTimes,
                                                 outerHoursExtraHeight: metrics.outerHoursExtraHeight)
             VStack(spacing: 0) {
-                if let snapshotDate { weekdayHeader(metrics, now: snapshotDate) }
+                if let date = snapshotDate ?? previewDate { weekdayHeader(metrics, now: date) }
                 else {
                     TimelineView(.periodic(from: Date(), by: 60)) { context in
                         weekdayHeader(metrics, now: context.date)
@@ -59,7 +60,7 @@ struct ScheduleWeekView: View {
                     dragPreview
                     if !isUndated {
                         ScheduleWeekTimeCursor(settings: store.state.scheduleCursor, launchedAt: store.scheduleLaunchedAt,
-                                               days: days, metrics: metrics, timeline: timeline, snapshotDate: snapshotDate)
+                                               days: days, metrics: metrics, timeline: timeline, snapshotDate: snapshotDate ?? previewDate)
                     }
                 }
                 .coordinateSpace(name: "ScheduleWeekCanvas")
@@ -71,9 +72,11 @@ struct ScheduleWeekView: View {
     }
 
     private var interactiveCanvas: some View {
-        ScheduleWeekSlidingCanvas(slide: weekSlide) { canvas } previous: { previous in
-            ScheduleWeekView(selection: previous, adjusting: .constant(adjusting),
-                             onMeeting: { _ in }, onPlan: { _ in }, onCreate: { _, _ in }, staticPreview: true)
+        canvas.overlay {
+            TimelineView(.everyMinute) { context in
+                ScheduleWeekSurface(slide: weekSlide, selection: selection, store: store,
+                                    theme: theme, adjusting: adjusting, date: context.date)
+            }
         }
         .background(ScheduleWeekSwipe(isEnabled: !store.isBusy && !gestureActive && drag == nil && resize == nil && creation == nil) { event, width in
             weekSlide.receive(event, width: width, selection: selection, state: store.state, reduceMotion: reduceMotion)
