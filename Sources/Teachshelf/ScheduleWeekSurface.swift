@@ -49,6 +49,11 @@ struct ScheduleWeekSurface: NSViewRepresentable {
         let adjusting: Bool
         let reduceMotion: Bool
         let minute: Int
+
+        func hasSameContent(as other: Context) -> Bool {
+            state == other.state && source == other.source && ink == other.ink && dark == other.dark
+                && contrast == other.contrast && adjusting == other.adjusting && reduceMotion == other.reduceMotion
+        }
     }
     struct PageKey: Hashable {
         let date: Date
@@ -75,6 +80,7 @@ struct ScheduleWeekSurface: NSViewRepresentable {
     private var desired: [ScheduleSelection] = []
     private var desiredKeys: [PageKey] = []
     private var cache: [PageKey: CGImage] = [:]
+    private var staleClockKeys: Set<PageKey> = []
     private var shown: [PageKey?] = [nil, nil, nil]
     private var render: ((ScheduleSelection, CGSize, CGFloat) -> CGImage?)?
     private var preparation: Task<Void, Never>?
@@ -110,6 +116,7 @@ struct ScheduleWeekSurface: NSViewRepresentable {
                    render: @escaping (ScheduleSelection, CGSize, CGFloat) -> CGImage?) {
         self.render = render
         let changed = self.context != context
+        let onlyClockChanged = changed && self.context?.hasSameContent(as: context) == true
         self.context = context
         let copies = [0, -1, 1, -2, 2].map { offset in
             let copy = selection.copyForWeekTransition()
@@ -117,7 +124,12 @@ struct ScheduleWeekSurface: NSViewRepresentable {
             return copy
         }
         let keys = copies.map(PageKey.init)
-        if changed {
+        if onlyClockChanged {
+            // A minute tick must not turn a warm cache into a cold gesture.
+            // Keep the previous frame usable until its replacement is ready.
+            preparation?.cancel(); preparation = nil; generation = UUID()
+            staleClockKeys.formUnion(cache.keys)
+        } else if changed {
             if moving { invalidateAfterMotion = true }
             else { invalidate() }
         }
@@ -150,7 +162,12 @@ struct ScheduleWeekSurface: NSViewRepresentable {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { detach() } else { needsLayout = true; prepareWhenIdle() }
+        if window == nil {
+            // SwiftUI can temporarily detach and reattach the same native view
+            // without another updateNSView. Only dismantling releases render.
+            preparation?.cancel(); preparation = nil; generation = UUID()
+            slide?.finish(); stop(prepare: false)
+        } else { needsLayout = true; prepareWhenIdle() }
     }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); needsLayout = true
@@ -158,25 +175,30 @@ struct ScheduleWeekSurface: NSViewRepresentable {
 
     private func invalidate() {
         preparation?.cancel(); preparation = nil; generation = UUID()
-        cache.removeAll(); stop(prepare: false)
+        cache.removeAll(); staleClockKeys.removeAll(); stop(prepare: false)
     }
     private func prepareWhenIdle() {
-        guard !tracking, !moving, preparation == nil, window != nil, preparedSize.width > 1,
+        guard !tracking, !invalidateAfterMotion, preparation == nil, window != nil, preparedSize.width > 1,
               preparedSize.height > 1, let render, !desired.isEmpty,
               context?.state.animateWeekNavigation == true, context?.reduceMotion == false,
-              desiredKeys.contains(where: { cache[$0] == nil }) else { return }
-        let token = generation, pages = desired, size = preparedSize, scale = preparedScale
+              desiredKeys.contains(where: { cache[$0] == nil || staleClockKeys.contains($0) }) else { return }
+        // Populate newly exposed weeks before refreshing minute-old frames.
+        let pages = desired.filter { cache[PageKey($0)] == nil }
+            + desired.filter { cache[PageKey($0)] != nil && staleClockKeys.contains(PageKey($0)) }
+        let token = generation, size = preparedSize, scale = preparedScale
         preparation = Task { @MainActor [weak self] in
             // Let the live canvas draw first, then pre-render one page per turn.
             await Task.yield()
             for page in pages {
                 guard let self, !Task.isCancelled, self.generation == token else { return }
-                guard !self.tracking, !self.moving else { self.preparation = nil; return }
+                guard !self.tracking else { self.preparation = nil; return }
                 let key = PageKey(page)
-                if self.cache[key] == nil {
+                if self.cache[key] == nil || self.staleClockKeys.contains(key) {
                     var pixels: CGImage?
                     self.effectiveAppearance.performAsCurrentDrawingAppearance { pixels = render(page, size, scale) }
-                    if let pixels { self.cache[key] = pixels; self.rasterizationCount += 1 }
+                    if let pixels {
+                        self.cache[key] = pixels; self.staleClockKeys.remove(key); self.rasterizationCount += 1
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(12))
             }
@@ -234,6 +256,10 @@ struct ScheduleWeekSurface: NSViewRepresentable {
         CATransaction.commit()
         // Submit before the committed date makes SwiftUI rebuild the live week.
         CATransaction.flush()
+        // Fingers are up: the compositor owns this animation. Prepare the next
+        // neighbor now so another swipe can interrupt it without losing motion.
+        tracking = false
+        prepareWhenIdle()
     }
 
     func stop(prepare: Bool = true) {
@@ -242,14 +268,15 @@ struct ScheduleWeekSurface: NSViewRepresentable {
         strip.removeAllAnimations(); strip.isHidden = true; strip.transform = CATransform3DIdentity
         CATransaction.commit()
         moving = false; tracking = false; shown = [nil, nil, nil]
-        if invalidateAfterMotion { cache.removeAll(); invalidateAfterMotion = false }
+        if invalidateAfterMotion { cache.removeAll(); staleClockKeys.removeAll(); invalidateAfterMotion = false }
         cache = cache.filter { desiredKeys.contains($0.key) }
+        staleClockKeys.formIntersection(desiredKeys)
         if prepare { prepareWhenIdle() }
     }
     func detach() {
         preparation?.cancel(); preparation = nil; generation = UUID()
         slide?.finish(); stop(prepare: false); preparation?.cancel(); preparation = nil
-        cache.removeAll(); render = nil
+        cache.removeAll(); staleClockKeys.removeAll(); render = nil
     }
 }
 

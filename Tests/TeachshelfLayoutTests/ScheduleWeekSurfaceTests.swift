@@ -5,6 +5,40 @@ import TeachshelfCore
 @testable import Teachshelf
 
 @MainActor @Suite(.serialized) struct ScheduleWeekSurfaceTests {
+    @Test func successiveTransitionsPrepareTheNextWeekBeforeTheAnimationFinishes() async throws {
+        let fixture = Fixture(); defer { fixture.close() }
+        try await fixture.ready()
+        for _ in 0..<5 {
+            let view = fixture.view
+            #expect(view.begin(origin: fixture.selection, before: fixture.neighbor(-1), after: fixture.neighbor(1)) != nil)
+            view.settle(to: -800, velocity: -1200, duration: 1) {}
+            fixture.selection.shift(1, in: LibraryState()); fixture.configure()
+            // A second swipe may start before the first transition has finished.
+            for _ in 0..<20 {
+                if view.isPrepared { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(view.isPrepared, "The next gesture must not wait for the current animation to finish")
+        }
+    }
+
+    @Test func minuteRefreshKeepsPreparedPagesAvailableForImmediateInput() async throws {
+        let fixture = Fixture(); defer { fixture.close() }
+        try await fixture.ready()
+        fixture.configure(minute: 2)
+        #expect(fixture.view.begin(origin: fixture.selection, before: fixture.neighbor(-1), after: fixture.neighbor(1)) != nil)
+    }
+
+    @Test func temporarilyReattachingTheViewRestoresItsPreparationWithoutAnotherSwiftUIUpdate() async throws {
+        let fixture = Fixture(); defer { fixture.close() }
+        try await fixture.ready()
+        fixture.window.contentView = NSView()
+        fixture.window.contentView = fixture.view
+        fixture.window.setContentSize(NSSize(width: 900, height: 600))
+        fixture.view.layoutSubtreeIfNeeded()
+        try await fixture.ready()
+    }
+
     @Test func neighboringWeeksStayInsideTheCanvasDuringDragAndSettlement() async throws {
         let fixture = Fixture(sidebarWidth: 160); defer { fixture.close() }
         try await fixture.ready()
@@ -18,8 +52,11 @@ import TeachshelfCore
                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             (root.presentation() ?? root).render(in: bitmap)
             let image = NSBitmapImageRep(cgImage: try #require(bitmap.makeImage()))
-            let center = try #require(image.colorAt(x: 560, y: 300)?.usingColorSpace(.deviceRGB))
-            #expect(center.redComponent < 0.5, "The moving page must actually be present in the captured frame")
+            // One sample can land on the antialiased seam between moving tiles.
+            let interior = try [440, 560, 680].map { x in
+                try #require(image.colorAt(x: x, y: 300)?.usingColorSpace(.deviceRGB)).redComponent
+            }
+            #expect(interior.contains { $0 < 0.5 }, "The moving page must actually be present in the captured frame")
             for x in [0, 80, 159, 960, 1040, 1119] {
                 for y in [0, 150, 300, 599] {
                     let color = try #require(image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
@@ -103,7 +140,12 @@ import TeachshelfCore
         view.move(to: -100)
         try await Task.sleep(for: .milliseconds(50))
         #expect(view.rasterizationCount == renders && view.moving)
-        view.stop(); try await fixture.ready()
+        view.stop()
+        for _ in 0..<100 {
+            if view.rasterizationCount > renders { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await fixture.ready()
         #expect(view.rasterizationCount > renders && view.cachedPageCount <= 5)
         view.detach()
         try await Task.sleep(for: .milliseconds(30))
