@@ -84,6 +84,11 @@ struct ScheduleWeekSurface: NSViewRepresentable {
     private var shown: [PageKey?] = [nil, nil, nil]
     private var render: ((ScheduleSelection, CGSize, CGFloat) -> CGImage?)?
     private var preparation: Task<Void, Never>?
+    private struct PendingMotion {
+        let pages: [ScheduleSelection]
+        let ready: @MainActor () -> Void
+    }
+    private var pendingMotion: PendingMotion?
     private var generation = UUID()
     private var animationID = UUID()
     private var completionDelegate: WeekMotionCompletion?
@@ -130,7 +135,8 @@ struct ScheduleWeekSurface: NSViewRepresentable {
             preparation?.cancel(); preparation = nil; generation = UUID()
             staleClockKeys.formUnion(cache.keys)
         } else if changed {
-            if moving { invalidateAfterMotion = true }
+            if pendingMotion != nil { slide?.finish(); invalidate() }
+            else if moving { invalidateAfterMotion = true }
             else { invalidate() }
         }
         if keys != desiredKeys {
@@ -178,20 +184,23 @@ struct ScheduleWeekSurface: NSViewRepresentable {
         cache.removeAll(); staleClockKeys.removeAll(); stop(prepare: false)
     }
     private func prepareWhenIdle() {
-        guard !tracking, !invalidateAfterMotion, preparation == nil, window != nil, preparedSize.width > 1,
+        guard (!tracking || pendingMotion != nil), !invalidateAfterMotion, preparation == nil, window != nil, preparedSize.width > 1,
               preparedSize.height > 1, let render, !desired.isEmpty,
-              context?.state.animateWeekNavigation == true, context?.reduceMotion == false,
-              desiredKeys.contains(where: { cache[$0] == nil || staleClockKeys.contains($0) }) else { return }
+              context?.state.animateWeekNavigation == true, context?.reduceMotion == false else { return }
+        // A gesture can arrive before updateNSView catches up with the logical
+        // week. Prepare its explicit pages, not the previous SwiftUI selection.
+        let requested = pendingMotion?.pages ?? desired
+        guard pendingMotion != nil || requested.contains(where: { cache[PageKey($0)] == nil || staleClockKeys.contains(PageKey($0)) }) else { return }
         // Populate newly exposed weeks before refreshing minute-old frames.
-        let pages = desired.filter { cache[PageKey($0)] == nil }
-            + desired.filter { cache[PageKey($0)] != nil && staleClockKeys.contains(PageKey($0)) }
+        let pages = requested.filter { cache[PageKey($0)] == nil }
+            + (pendingMotion == nil ? requested.filter { cache[PageKey($0)] != nil && staleClockKeys.contains(PageKey($0)) } : [])
         let token = generation, size = preparedSize, scale = preparedScale
         preparation = Task { @MainActor [weak self] in
             // Let the live canvas draw first, then pre-render one page per turn.
             await Task.yield()
             for page in pages {
                 guard let self, !Task.isCancelled, self.generation == token else { return }
-                guard !self.tracking else { self.preparation = nil; return }
+                guard !self.tracking || self.pendingMotion != nil else { self.preparation = nil; return }
                 let key = PageKey(page)
                 if self.cache[key] == nil || self.staleClockKeys.contains(key) {
                     var pixels: CGImage?
@@ -200,28 +209,50 @@ struct ScheduleWeekSurface: NSViewRepresentable {
                         self.cache[key] = pixels; self.staleClockKeys.remove(key); self.rasterizationCount += 1
                     }
                 }
+                if self.resumePreparedMotion() { return }
                 try? await Task.sleep(for: .milliseconds(12))
             }
             guard let self, self.generation == token else { return }
             self.preparation = nil
+            _ = self.resumePreparedMotion()
         }
+    }
+
+    /// Missing pages never turn an animated gesture into an immediate date
+    /// change. Render outside the input callback, then replay its latest input.
+    func prepareForMotion(origin: ScheduleSelection, before: ScheduleSelection?, after: ScheduleSelection?,
+                          ready: @escaping @MainActor () -> Void) {
+        pendingMotion = PendingMotion(pages: [origin, before, after].compactMap { $0 }, ready: ready)
+        prepareWhenIdle()
+    }
+
+    private func resumePreparedMotion() -> Bool {
+        guard let pending = pendingMotion, pending.pages.allSatisfy({ cache[PageKey($0)] != nil }) else { return false }
+        pendingMotion = nil; preparation = nil
+        pending.ready()
+        return true
     }
 
     /// Return a presentation-layer offset rebased onto the new logical week,
     /// so grabbing a settling page does not snap it to an endpoint.
     func begin(origin: ScheduleSelection, before: ScheduleSelection?, after: ScheduleSelection?) -> CGFloat? {
         let keys = [before.map(PageKey.init), PageKey(origin), after.map(PageKey.init)]
-        preparation?.cancel(); preparation = nil
-        guard keys.compactMap({ $0 }).allSatisfy({ cache[$0] != nil }) else {
-            stop(prepare: false); tracking = true; return nil
-        }
+        preparation?.cancel(); preparation = nil; generation = UUID(); pendingMotion = nil
+        let presented = strip.presentation()?.transform.m41 ?? strip.transform.m41
         var offset: CGFloat = 0
         if moving, let index = shown.firstIndex(where: { $0 == keys[1] }) {
-            offset = (strip.presentation()?.transform.m41 ?? strip.transform.m41) + CGFloat(index - 1) * bounds.width
+            offset = presented + CGFloat(index - 1) * bounds.width
         }
-        animationID = UUID(); completionDelegate = nil; preparation?.cancel(); preparation = nil
+        animationID = UUID(); completionDelegate = nil; tracking = true
+        // Freeze the presented pixels even when a neighbor is missing. Hiding
+        // the strip here exposes the already-committed live week as a jump.
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        strip.removeAllAnimations(); strip.transform = CATransform3DMakeTranslation(offset, 0, 0)
+        strip.removeAllAnimations(); strip.transform = CATransform3DMakeTranslation(presented, 0, 0)
+        CATransaction.commit()
+        CATransaction.flush()
+        guard keys.compactMap({ $0 }).allSatisfy({ cache[$0] != nil }) else { return nil }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        strip.transform = CATransform3DMakeTranslation(offset, 0, 0)
         for (index, key) in keys.enumerated() { tiles[index].contents = key.flatMap { cache[$0] } }
         strip.isHidden = false
         CATransaction.commit()
@@ -239,7 +270,10 @@ struct ScheduleWeekSurface: NSViewRepresentable {
     func settle(to target: CGFloat, velocity: Double, duration: Double, completion: @escaping @MainActor () -> Void) {
         guard moving else { completion(); return }
         let token = UUID(); animationID = token
-        let from = strip.presentation()?.transform.m41 ?? strip.transform.m41
+        // begin/move may have rebased the tiles in this same input turn. While
+        // tracking, the model is the latest finger position; presentation can
+        // still describe the previous coordinate system for one display frame.
+        let from = tracking ? strip.transform.m41 : (strip.presentation()?.transform.m41 ?? strip.transform.m41)
         let distance = Double(target - from)
         let tangent = distance == 0 ? 0 : min(3, max(0, velocity * duration / distance))
         let motion = CABasicAnimation(keyPath: "transform.translation.x")
@@ -263,6 +297,9 @@ struct ScheduleWeekSurface: NSViewRepresentable {
     }
 
     func stop(prepare: Bool = true) {
+        if pendingMotion != nil {
+            preparation?.cancel(); preparation = nil; generation = UUID(); pendingMotion = nil
+        }
         animationID = UUID(); completionDelegate = nil
         CATransaction.begin(); CATransaction.setDisableActions(true)
         strip.removeAllAnimations(); strip.isHidden = true; strip.transform = CATransform3DIdentity

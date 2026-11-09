@@ -11,6 +11,7 @@ import TeachshelfCore
         let direction: CGFloat
         let destinationDate: Date
         let destinationWeek: Int
+        var ready = true
     }
     struct Drag: Identifiable {
         let id: UUID
@@ -19,7 +20,9 @@ import TeachshelfCore
         let after: ScheduleSelection?
         let width: CGFloat
         let animated: Bool
-        let baseTranslation: CGFloat
+        var baseTranslation: CGFloat
+        var ready: Bool
+        var input: WeekSwipeGesture
         var destinationDate: Date
         var destinationWeek: Int
         var settling = false
@@ -44,15 +47,35 @@ import TeachshelfCore
             let resumed = animates ? surface?.begin(origin: origin, before: before, after: after) : nil
             if !animates { surface?.stop() }
             outgoing = nil
-            // A cold cache must never render synchronously inside an input event.
+            // Keep animation enabled across a cache miss. The compositor holds
+            // its presented frame while missing pages are prepared off input.
             drag = Drag(id: event.id, origin: origin, before: before, after: after, width: width,
-                        animated: animates && (surface == nil || resumed != nil), baseTranslation: resumed ?? 0,
+                        animated: animates, baseTranslation: resumed ?? 0,
+                        ready: !animates || surface == nil || resumed != nil, input: event,
                         destinationDate: selection.selectedDate, destinationWeek: selection.floatingWeek)
+            if drag?.ready == false {
+                surface?.prepareForMotion(origin: origin, before: before, after: after) { [weak self] in
+                    guard let self, var drag = self.drag, drag.id == event.id, !drag.ready else { return }
+                    self.reconcile(selection)
+                    guard self.drag?.id == drag.id,
+                          let resumed = self.surface?.begin(origin: drag.origin, before: drag.before, after: drag.after) else { return }
+                    drag.baseTranslation = resumed; drag.ready = true; self.drag = drag
+                    self.translation = resumed
+                    self.advance(drag.input, width: width, selection: selection, state: state, replayingRelease: true)
+                }
+            }
         }
-        guard let drag, drag.id == event.id, !drag.settling else { return }
+        advance(event, width: width, selection: selection, state: state)
+    }
+
+    private func advance(_ event: WeekSwipeGesture, width: CGFloat, selection: ScheduleSelection, state: LibraryState,
+                         replayingRelease: Bool = false) {
+        guard var drag, drag.id == event.id, !drag.settling else { return }
         guard abs(drag.width - width) < 1 else { finish(); return }
         reconcile(selection)
         guard self.drag != nil else { return }
+        drag.input = event; self.drag = drag
+        guard drag.ready else { return }
         if event.phase == .cancelled {
             settle(offset: 0, velocity: 0, selection: selection, state: state)
             return
@@ -60,11 +83,16 @@ import TeachshelfCore
         // The resumed offset is already in canvas points. Amplify only the new
         // finger input, and use the same gain for release velocity below.
         let displacement = drag.baseTranslation + event.translation * CGFloat(Self.dragGain)
-        if !drag.animated { translation = 0 }
-        else if displacement < 0 ? drag.after == nil : drag.before == nil {
-            translation = (displacement < 0 ? -1 : 1) * min(56, abs(displacement) * 0.18)
-        } else { translation = min(width, max(-width, displacement)) }
-        surface?.move(to: translation)
+        // If fingers were already released while pages loaded, animate from
+        // the held image. Applying the accumulated input first could place the
+        // model at the endpoint and incorrectly skip the visible transition.
+        if !replayingRelease || event.phase != .ended {
+            if !drag.animated { translation = 0 }
+            else if displacement < 0 ? drag.after == nil : drag.before == nil {
+                translation = (displacement < 0 ? -1 : 1) * min(56, abs(displacement) * 0.18)
+            } else { translation = min(width, max(-width, displacement)) }
+            surface?.move(to: translation)
+        }
         if event.phase == .ended {
             let velocity = event.velocity.isFinite ? min(3000, max(-3000, event.velocity * Self.dragGain)) : 0
             let projected = displacement + CGFloat(velocity) * 0.18
@@ -109,14 +137,34 @@ import TeachshelfCore
         let resumed = animates ? surface?.begin(origin: previous,
             before: neighbor(-1, of: previous, state: state), after: neighbor(1, of: previous, state: state)) : nil
         drag = nil; translation = 0; outgoing = nil
-        if animates && (surface == nil || resumed != nil) {
-            let page = Page(selection: previous, direction: offset > 0 ? 1 : -1,
-                            destinationDate: destination.selectedDate, destinationWeek: destination.floatingWeek)
-            outgoing = page
-            if let surface {
-                surface.settle(to: -CGFloat(offset) * surface.bounds.width, velocity: 0, duration: 0.24) { [weak self] in self?.finish(page.id) }
+        guard animates else {
+            surface?.stop()
+            withoutAnimation { selection.shift(offset, in: state) }
+            return
+        }
+        let page = Page(selection: previous, direction: offset > 0 ? 1 : -1,
+                        destinationDate: destination.selectedDate, destinationWeek: destination.floatingWeek,
+                        ready: surface == nil || resumed != nil)
+        outgoing = page
+        if page.ready { completeShift(page.id, offset: offset, selection: selection, state: state) }
+        else {
+            let before = neighbor(-1, of: previous, state: state), after = neighbor(1, of: previous, state: state)
+            surface?.prepareForMotion(origin: previous, before: before, after: after) { [weak self] in
+                guard let self, self.outgoing?.id == page.id else { return }
+                self.reconcile(selection)
+                guard self.outgoing?.id == page.id,
+                      self.surface?.begin(origin: previous, before: before, after: after) != nil else { return }
+                self.completeShift(page.id, offset: offset, selection: selection, state: state)
             }
-        } else { surface?.stop() }
+        }
+    }
+
+    private func completeShift(_ id: UUID, offset: Int, selection: ScheduleSelection, state: LibraryState) {
+        guard outgoing?.id == id else { return }
+        outgoing?.ready = true
+        if let surface {
+            surface.settle(to: -CGFloat(offset) * surface.bounds.width, velocity: 0, duration: 0.24) { [weak self] in self?.finish(id) }
+        }
         withoutAnimation { selection.shift(offset, in: state) }
     }
 
@@ -127,8 +175,8 @@ import TeachshelfCore
     }
 
     func reconcile(_ selection: ScheduleSelection) {
-        let date = drag?.destinationDate ?? outgoing?.destinationDate
-        let week = drag?.destinationWeek ?? outgoing?.destinationWeek
+        let date = drag?.destinationDate ?? outgoing.map { $0.ready ? $0.destinationDate : $0.selection.selectedDate }
+        let week = drag?.destinationWeek ?? outgoing.map { $0.ready ? $0.destinationWeek : $0.selection.floatingWeek }
         if (date != nil && selection.selectedDate != date) || (week != nil && selection.floatingWeek != week)
             || selection.mode != .week || (drag != nil && drag?.origin.termID != selection.termID) {
             finish()
