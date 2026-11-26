@@ -1,6 +1,37 @@
 import Foundation
 
+extension LibraryState {
+    public var coursesInSidebarOrder: [Course] {
+        var remaining = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
+        let ordered = (sidebarCourseOrder ?? []).compactMap { remaining.removeValue(forKey: $0) }
+        return ordered + courses.filter { remaining[$0.id] != nil }.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+}
+
 extension LibraryRepository {
+    @discardableResult
+    public func moveSidebarCourse(id: UUID, relativeTo targetID: UUID, after: Bool, visibleCourseIDs: Set<UUID>) throws -> Bool {
+        guard id != targetID, visibleCourseIDs.contains(id), visibleCourseIDs.contains(targetID) else { return false }
+        return try withLock {
+            try synchronizeFileSystem()
+            var next = snapshot
+            var order = next.coursesInSidebarOrder.map(\.id)
+            let visibleSlots = order.indices.filter { visibleCourseIDs.contains(order[$0]) }
+            let original = visibleSlots.map { order[$0] }
+            var visible = original.filter { $0 != id }
+            guard visible.count < original.count, let target = visible.firstIndex(of: targetID) else { return false }
+            visible.insert(id, at: after ? target + 1 : target)
+            guard visible != original else { return false }
+            // Replace only the slots present in the filtered sidebar.
+            for (slot, courseID) in zip(visibleSlots, visible) { order[slot] = courseID }
+            next.sidebarCourseOrder = order
+            try saveSnapshot(next)
+            return true
+        }
+    }
+
     public func saveCourse(_ course: Course) throws {
         try commit { state in
             var course = course
@@ -33,6 +64,7 @@ extension LibraryRepository {
         try commit { state in
             guard let course = state.courses.first(where: { $0.id == id }) else { throw LibraryError.missingRecord("课程") }
             state.courses.removeAll { $0.id == id }
+            state.sidebarCourseOrder?.removeAll { $0 == id }
             state.teachingConnections.removeAll { $0.courseID == id }
             state.materialFolders.removeAll { $0.courseID == id }
             for index in state.materials.indices where state.materials[index].courseID == id {

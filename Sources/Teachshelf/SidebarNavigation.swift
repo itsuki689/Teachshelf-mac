@@ -1,4 +1,72 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+private let sidebarCourseType = UTType(exportedAs: "com.teachshelf.sidebar-course", conformingTo: .data)
+
+struct SidebarCourseReordering: ViewModifier {
+    @Environment(\.appTheme) private var theme
+    @ViewState private var insertAfter: Bool?
+    @Binding var draggedCourseID: UUID?
+    let courseID: UUID
+    let enabled: Bool
+    let move: (UUID, Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .contentShape(Rectangle())
+                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 7))
+                .onDrag {
+                    draggedCourseID = courseID
+                    let data = Data(courseID.uuidString.utf8)
+                    let provider = NSItemProvider()
+                    provider.registerDataRepresentation(forTypeIdentifier: sidebarCourseType.identifier, visibility: .ownProcess) { completion in
+                        completion(data, nil)
+                        return nil
+                    }
+                    return provider
+                }
+                .onDrop(of: [sidebarCourseType], delegate: SidebarCourseDrop(
+                    courseID: courseID, draggedCourseID: $draggedCourseID, insertAfter: $insertAfter, move: move))
+                .overlay(alignment: insertAfter == true ? .bottom : .top) {
+                    if insertAfter != nil, let draggedCourseID, draggedCourseID != courseID {
+                        Capsule().fill(theme.ink).frame(height: 2)
+                            .offset(y: insertAfter == true ? 2 : -2)
+                            .allowsHitTesting(false)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private struct SidebarCourseDrop: DropDelegate {
+    let courseID: UUID
+    @Binding var draggedCourseID: UUID?
+    @Binding var insertAfter: Bool?
+    let move: (UUID, Bool) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        draggedCourseID != nil && draggedCourseID != courseID
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard validateDrop(info: info) else { return DropProposal(operation: .cancel) }
+        insertAfter = info.location.y >= CourseSidebarRow.height / 2
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { insertAfter = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        insertAfter = nil
+        guard let sourceID = draggedCourseID, sourceID != courseID else { return false }
+        draggedCourseID = nil
+        move(sourceID, info.location.y >= CourseSidebarRow.height / 2)
+        return true
+    }
+}
 
 struct LibraryShortcut: View {
     @Environment(\.appTheme) private var theme

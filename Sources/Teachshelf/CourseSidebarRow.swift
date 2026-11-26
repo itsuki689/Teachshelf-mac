@@ -3,6 +3,8 @@ import TeachshelfCore
 
 /// The course's own colour paints the pixel tide; the app accent remains the selection base.
 struct CourseSidebarRow: View {
+    static let height: CGFloat = 38
+
     let course: Course
     let count: Int
     let isSelected: Bool
@@ -39,7 +41,7 @@ struct CourseSidebarRow: View {
                     .fill(Color(hex: course.colorHex))
                     .frame(width: 12, height: 12)
                     .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
-                    .frame(width: 30, height: 38)
+                    .frame(width: 30, height: Self.height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -54,7 +56,7 @@ struct CourseSidebarRow: View {
                 .fontWeight(isSelected ? .semibold : .regular)
                 // Reserve the panel's space so the title never reflows on hover.
                 .padding(.trailing, countWidth + 5)
-                .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+                .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -63,7 +65,7 @@ struct CourseSidebarRow: View {
             .accessibilityValue("\(count) 份资料\(isSelected ? "，当前课程" : "")")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .frame(height: 38)
+        .frame(height: Self.height)
         .background {
             ZStack {
                 if isSelected {
@@ -86,7 +88,7 @@ struct CourseSidebarRow: View {
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(width: countWidth, height: 38)
+            .frame(width: countWidth, height: Self.height)
             .offset(x: showsCount ? 0 : countWidth + 2)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: showsCount)
             .allowsHitTesting(false)

@@ -4,6 +4,7 @@ import TeachshelfCore
 struct ContentView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.appTheme) private var theme
+    @ViewState private var draggedCourseID: UUID?
     var body: some View {
         // Page-specific intrinsic widths must not change the scene's resize limits.
         GeometryReader { windowGeometry in
@@ -87,7 +88,8 @@ struct ContentView: View {
     }
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
+        let courses = store.sidebarCourses
+        return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "books.vertical.fill").font(.system(size: 22)).foregroundStyle(theme.ink)
                 VStack(alignment: .leading, spacing: 2) {
@@ -126,7 +128,7 @@ struct ContentView: View {
             }.padding(.horizontal, 14).padding(.bottom, 10)
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    ForEach(store.sidebarCourses) { course in
+                    ForEach(courses) { course in
                         CourseSidebarRow(course: course,
                                          count: store.state.materials.filter { $0.courseID == course.id }.count,
                                          isSelected: store.navigation == .course(course.id),
@@ -141,14 +143,21 @@ struct ContentView: View {
                                 Button("编辑课程…") { store.courseToEdit = course; store.showingCourseEditor = true }
                                 Button(course.isArchived ? "恢复课程" : "归档课程") { store.perform { try store.repository.archiveCourse(id: course.id, archived: !course.isArchived) } }
                             }
+                            .modifier(SidebarCourseReordering(draggedCourseID: $draggedCourseID, courseID: course.id,
+                                                             enabled: courses.count > 1) { sourceID, after in
+                                store.moveSidebarCourse(sourceID, relativeTo: course.id, after: after)
+                            })
                     }
-                    if store.sidebarCourses.isEmpty {
+                    if courses.isEmpty {
                         Text("添加课程，开始整理资料").font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
                 }.padding(.horizontal, 14).padding(.bottom, 12)
             }.scrollIndicators(.hidden).frame(maxHeight: .infinity)
         }
+        .onChange(of: store.semester) { _, _ in draggedCourseID = nil }
+        .onChange(of: store.courseArchiveFilter) { _, _ in draggedCourseID = nil }
+        .onChange(of: ObjectIdentifier(store.repository)) { _, _ in draggedCourseID = nil }
         .focusable().focusEffectDisabled()
         .onKeyPress(.downArrow) { moveSidebar(1); return .handled }
         .onKeyPress(.upArrow) { moveSidebar(-1); return .handled }

@@ -32,6 +32,39 @@ final class LibraryRepositoryTests {
         expectEqual(reopened.state.courses, [course]); expectEqual(reopened.state.appearance, "dark")
     }
 
+    @Test func testSidebarCourseOrderPersistsAcrossFilteredMovesAndRenames() throws {
+        let folder = try sandbox()
+        let a = Course(name: "A", semester: "秋")
+        let b = Course(name: "B", semester: "春")
+        let c = Course(name: "C", semester: "秋", isArchived: true)
+        let d = Course(name: "D", semester: "秋")
+        let e = Course(name: "E", semester: "秋")
+        let visible: Set<UUID> = [a.id, d.id, e.id]
+
+        do {
+            let repo = try repository(folder)
+            for course in [d, c, e, b, a] { try repo.saveCourse(course) }
+            expectEqual(repo.state.coursesInSidebarOrder.map(\.id), [a.id, b.id, c.id, d.id, e.id])
+            expectFalse(try repo.moveSidebarCourse(id: a.id, relativeTo: d.id, after: false, visibleCourseIDs: visible))
+            expectFalse(try repo.moveSidebarCourse(id: a.id, relativeTo: b.id, after: true, visibleCourseIDs: visible))
+            expectNil(repo.state.sidebarCourseOrder)
+
+            expectTrue(try repo.moveSidebarCourse(id: a.id, relativeTo: e.id, after: true, visibleCourseIDs: visible))
+            expectEqual(repo.state.coursesInSidebarOrder.map(\.id), [d.id, b.id, c.id, e.id, a.id])
+            expectTrue(try repo.moveSidebarCourse(id: a.id, relativeTo: d.id, after: false, visibleCourseIDs: visible))
+            expectEqual(repo.state.coursesInSidebarOrder.map(\.id), [a.id, b.id, c.id, d.id, e.id])
+            var renamed = a
+            renamed.name = "Z"
+            try repo.saveCourse(renamed)
+            try repo.deleteCourse(id: d.id)
+        }
+
+        let reopened = try repository(folder)
+        expectEqual(reopened.state.sidebarCourseOrder, [a.id, b.id, c.id, e.id])
+        expectEqual(reopened.state.coursesInSidebarOrder.map(\.name), ["Z", "B", "C", "E"])
+        expectEqual(reopened.state.courses.map(\.id), [c.id, e.id, b.id, a.id])
+    }
+
     @Test func testSecondWriterIsRejectedAndLockIsReleased() throws {
         let folder = try sandbox()
         var first: LibraryRepository? = try repository(folder)

@@ -143,6 +143,7 @@ public struct StudyTask: Identifiable, Codable, Hashable, Sendable {
 public struct LibraryState: Codable, Hashable, Sendable {
     public var schemaVersion: Int = 9
     public var courses: [Course] = []
+    var sidebarCourseOrder: [UUID]?
     public var materials: [MaterialRecord] = []
     public var materialFolders: [MaterialFolder] = []
     public var teachingConnections: [TeachingConnection] = []
@@ -161,13 +162,14 @@ public struct LibraryState: Codable, Hashable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, courses, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, showCourseBorders, showCourseSelectionEffect, animateWeekNavigation, allowQuickPlans
+        case schemaVersion, courses, sidebarCourseOrder, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, showCourseBorders, showCourseSelectionEffect, animateWeekNavigation, allowQuickPlans
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
         courses = try values.decode([Course].self, forKey: .courses)
+        sidebarCourseOrder = try values.decodeIfPresent([UUID].self, forKey: .sidebarCourseOrder)
         materials = try values.decode([MaterialRecord].self, forKey: .materials)
         materialFolders = try values.decodeIfPresent([MaterialFolder].self, forKey: .materialFolders) ?? []
         teachingConnections = try values.decodeIfPresent([TeachingConnection].self, forKey: .teachingConnections) ?? []

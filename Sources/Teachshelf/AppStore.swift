@@ -287,10 +287,20 @@ private struct PlanUndo {
     var fileTypes: [String] { ["全部格式"] + Array(Set(["PDF", "文档", "演示文稿", "表格", "图片"] + state.materials.map(\.fileType))).sorted() }
     var semesters: [String] { ["全部学期"] + Array(Set(state.courses.map(\.semester).filter { !$0.isEmpty })).sorted().reversed() }
     var sidebarCourses: [Course] {
-        state.courses.filter {
+        state.coursesInSidebarOrder.filter {
             (semester == "全部学期" || $0.semester == semester) &&
             (courseArchiveFilter == "全部课程" || $0.isArchived == (courseArchiveFilter == "已归档课程"))
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+    func moveSidebarCourse(_ id: UUID, relativeTo targetID: UUID, after: Bool) {
+        guard !isBusy else { return }
+        let visibleCourseIDs = Set(sidebarCourses.map(\.id))
+        do {
+            guard try repository.moveSidebarCourse(id: id, relativeTo: targetID, after: after,
+                                                   visibleCourseIDs: visibleCourseIDs) else { return }
+            reload()
+            status = "课程顺序已保存"
+        } catch { report(error) }
     }
     var title: String {
         switch navigation {
