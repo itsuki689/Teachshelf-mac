@@ -30,7 +30,7 @@ import Testing
     }
     @Test func catalogIsUniqueAndDoesNotExposeFileContentOrExternalImports() {
         let names = TeachshelfMCPTools.definitions.compactMap { $0["name"] as? String }
-        #expect(names.count == 25 && Set(names).count == names.count)
+        #expect(names.count == 31 && Set(names).count == names.count)
         #expect(!names.contains("teachshelf_read_material_text") && !names.contains("teachshelf_import_materials"))
     }
     @Test func courseRenameArchiveDeletePreserveFilesAndPlanHistory() throws {

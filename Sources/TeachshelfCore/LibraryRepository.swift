@@ -174,6 +174,7 @@ public final class LibraryRepository: @unchecked Sendable {
         try validateStorageOverrides(state)
         try Self.validateTeachingConnections(state)
         try Self.validateMaterialOrganization(state)
+        try state.reminders.validate()
         guard ["system", "light", "dark"].contains(state.appearance) else { throw LibraryError.invalidInput("未知的外观设置。") }
         guard state.appearanceTransition.isValid else { throw LibraryError.invalidInput("资料库包含无效的明暗过渡设置。") }
         guard state.toolbarSettings.isValid else { throw LibraryError.invalidInput("资料库包含无效的顶栏设置。") }

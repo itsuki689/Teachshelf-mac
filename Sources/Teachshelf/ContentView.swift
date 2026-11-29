@@ -21,6 +21,9 @@ struct ContentView: View {
                             case .homework: HomeworkWorkspace()
                             case .settings: SettingsWorkspace()
                             case .assistant: AIChatWorkspace(controller: store.assistant)
+                            case .reminders:
+                                if let controller = store.reminderController { ReminderWorkspace(controller: controller) }
+                                else { Text("提醒服务未启动") }
                             default: LibraryWorkspace()
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -112,6 +115,7 @@ struct ContentView: View {
 
             HStack(spacing: 6) {
                 navRow("计划", "calendar", .schedule, compact: true).frame(maxWidth: .infinity)
+                navRow("提醒", "bell", .reminders, compact: true).frame(maxWidth: .infinity)
                 navRow("AI 助手", "sparkles", .assistant, compact: true).frame(maxWidth: .infinity)
             }.padding(.horizontal, 14)
             Divider().padding(.horizontal, 20).padding(.vertical, 12)
@@ -176,7 +180,7 @@ struct ContentView: View {
     }
 
     private func moveSidebar(_ offset: Int) {
-        let destinations: [SidebarSelection] = [.all, .favorites, .recent, .unassigned, .homework, .tasks, .schedule, .assistant]
+        let destinations: [SidebarSelection] = [.all, .favorites, .recent, .unassigned, .homework, .tasks, .schedule, .reminders, .assistant]
             + store.sidebarCourses.map { .course($0.id) }
         let index = store.navigation.flatMap { destinations.firstIndex(of: $0) } ?? 0
         store.navigate(to: destinations[min(max(index + offset, 0), destinations.count - 1)])

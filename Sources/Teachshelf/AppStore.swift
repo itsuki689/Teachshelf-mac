@@ -3,7 +3,7 @@ import SwiftUI
 import TeachshelfCore
 
 enum SidebarSelection: Hashable {
-    case all, favorites, recent, unassigned, course(UUID), homework, tasks, schedule, assistant, settings
+    case all, favorites, recent, unassigned, course(UUID), homework, tasks, schedule, reminders, assistant, settings
     var isLibrary: Bool {
         switch self { case .all, .favorites, .recent, .unassigned, .course: return true; default: return false }
     }
@@ -49,6 +49,8 @@ private struct PlanUndo {
     @Published var status = "就绪"
     @Published var errorMessage: String?
     var mcpController: MCPController?
+    var reminderController: ReminderController?
+    var editingReminderCounts: [UUID: Int] = [:]
     lazy var toolExecutor = AppToolExecutor(store: self)
     lazy var assistant = AIChatController(store: self)
     lazy var assistantSettings = AISettingsModel(controller: assistant)
@@ -239,7 +241,10 @@ private struct PlanUndo {
         self.remembersLocation = remembersLocation
         scheduleSelection.reconcile(state)
         watchLibraryFiles()
-        if remembersLocation { mcpController = MCPController(store: self) }
+        if remembersLocation {
+            mcpController = MCPController(store: self)
+            reminderController = ReminderController(store: self)
+        }
     }
 
     deinit { fileSyncTask?.cancel() }
@@ -311,6 +316,7 @@ private struct PlanUndo {
         case .homework: return "作业文件夹"
         case .tasks: return "待完成计划"
         case .schedule: return "计划"
+        case .reminders: return "提醒"
         case .assistant: return "AI 助手"
         case .settings: return "设置"
         default: return "全部资料"
@@ -366,6 +372,7 @@ private struct PlanUndo {
         expandedMaterialFolderIDs.formIntersection(Set(state.materialFolders.map(\.id)))
         if let id = materialFolderID, !state.materialFolders.contains(where: { $0.id == id && $0.courseID == currentCourseID }) { materialFolderID = nil }
         reconcileNavigationHistory()
+        reminderController?.requestRefresh()
     }
     func report(_ error: Error) {
         status = "操作未完成"

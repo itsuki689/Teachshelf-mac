@@ -2,11 +2,11 @@
 
 [项目首页](../README.md) · [AI 助手](AI.md) · [架构说明](architecture.md)
 
-本文对应课屿 1.16.1（77）。
+本文对应课屿 1.19.0（117）。
 
 也可以直接使用课屿侧栏的 **AI 助手**：在 **设置 → AI 助手** 配置 OpenAI 兼容模型 API 后，在应用内自然语言操作。它复用同一工具目录和执行层，不要求开启外部 MCP 服务，也无需向服务器开放本机端口。见 [AI 助手指南](AI.md)。
 
-MCP 服务提供计划、课程、资料信息与物理文件夹管理，共 25 个工具。支持桌面客户端和部署在服务器上的 MCP 客户端/Agent。模型需要由具备 MCP 工具调用能力的客户端或 Agent 驱动；只有模型推理 API 本身不能直接调用 MCP。
+MCP 服务提供计划、提醒、课程、资料信息与物理文件夹管理，共 31 个工具。支持桌面客户端和部署在服务器上的 MCP 客户端/Agent。模型需要由具备 MCP 工具调用能力的客户端或 Agent 驱动；只有模型推理 API 本身不能直接调用 MCP。
 
 MCP 页按工具服务、客户端连接和当前会话分组；端口、令牌及远程客户端说明默认折叠。内置聊天的模型地址与 API Key 统一放在 **AI 助手** 设置页，MCP 继续使用标准 stdio / Streamable HTTP 工具协议。
 
@@ -137,12 +137,63 @@ ssh -o ExitOnForwardFailure=yes -N \
 
 应用正在导入、保存或切换资料库时，工具返回稍后重试。课程、资料详情、文件夹整理或计划编辑窗口仍打开时，课程资料写入会被拒绝，请先保存并关闭编辑窗口；查询仍可使用。修改成功后界面立即刷新。
 
-当前工具只提供资料信息和物理结构管理，不读取 PDF/文档正文、不导入外部目录文件、不提供永久删除文件的工具。查询结果不包含外部原文件绝对路径。
+课程资料工具不读取 PDF/文档正文、不导入外部目录文件、不提供永久删除文件的工具。查询结果不包含外部原文件绝对路径。Python 提醒另具备当前用户权限下的代码执行能力，见下节。
+
+## 提醒与 Python 条件
+
+侧栏同一行从左到右为 **计划 · 提醒 · AI 助手**。新库和升级后的旧库默认启用两条规则：每个计划开始前 30 分钟、开始时发送 macOS 系统通知。适用于有执行开始时间的计划及课表课程，包括未显示在日历上的计划；已完成、取消、归档的安排不发送。重复计划、单次改期、调课与停课会更新待发送通知。全天计划以 Asia/Shanghai 当日 00:00 为开始；只有截止时间而没有开始时间的计划不自动提醒。
+
+首次使用需要允许系统通知；可在提醒页查看权限、打开系统设置并发送测试通知。系统专注模式和通知样式决定实际呈现方式。[Apple 本地通知说明](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app)。
+
+| 工具 | 用途 |
+| --- | --- |
+| `teachshelf_list_reminders` | 读取总开关、所有规则摘要及 `reminders_revision` |
+| `teachshelf_get_reminder` | 按 `id` 读取完整规则及 Python 源码 |
+| `teachshelf_create_reminder` | 使用 `request_id` 与 `fields` 创建规则 |
+| `teachshelf_update_reminder` | 使用 `id` 与 `patch` 局部修改规则或源码 |
+| `teachshelf_delete_reminder` | 删除规则并撤销尚未发送的通知 |
+| `teachshelf_configure_reminders` | 设置 `enabled` 总开关，保留所有规则 |
+
+所有写入都要求 `library_id` 与 `expected_revision`，后者使用最近一次提醒查询返回的 **`reminders_revision`**。这一版本只覆盖提醒配置；新建也要先查询。创建重试复用同一 UUID，已有 ID 不会重复创建。提醒修改不进入计划撤销历史；编辑窗口打开期间 MCP 写入会被拒绝。
+
+规则字段：
+
+- 通用：`name`、`enabled`、`kind`、`title`、`body`、`sound`。标题与正文留空时自动生成；最多 100 条规则。
+- `kind: "planStart"`：`minutes_before` 为提前分钟，0 表示开始时，负数表示开始后，范围 ±10080；可用 `course_id`、`plan_id` 缩小范围，传 `null` 清除筛选。
+- `kind: "date"`：`fire_at` 为带时区的 RFC3339 时间；`repeat_minutes` 为 0 时仅一次，1440 为每天，10080 为每周。过期提醒不补发。
+- `kind: "python"`：`python_source` 为完整 UTF-8 源码，最多 200 KB；`python_executable` 为 Python 3 解释器绝对路径，默认 `/usr/bin/python3`，可指定 Homebrew 或虚拟环境解释器。`check_interval_seconds` 为 30–86400 秒，默认 60；`cooldown_seconds` 默认为 1800。
+
+时间规则会提前排程最近 60 条，计划投影范围为未来 30 天；指定时间规则可以排程更远的日期。应用运行时每约 15 秒补齐，退出后已排程通知由 macOS 送达；需定期打开应用补充后续通知。Python 只在课屿运行且通知已允许时检查，休眠时暂停。关闭总开关或删除规则会移除其待发送通知，切换资料库会撤销旧库队列。`--data-dir` 隔离启动不自动启动通知服务。
+
+Python 文件可在编辑页导入、导出和试运行。导入保存源码副本，后续修改原 `.py` 文件不自动同步；AI 直接编辑该源码副本。执行时工作目录为独立临时目录；访问其他文件需使用绝对路径。每次检查最多 10 秒，标准输出、错误输出各最多 1 MB，超时或取消会结束脚本进程组。**试运行会执行代码及其副作用，只是不发送通知。**
+
+stdin 为 JSON 对象：`now`（RFC3339）、`timezone`（Asia/Shanghai）、`last_sent_at`（上次成功提交通知的时间或 null）、`plans`（完整 StudyTask 元数据，字段为 camelCase，日期为 ISO8601）、`courses`（id/name），以及 `occurrences`（从昨天到未来 7 天的有效开始事件，包含 id/plan_id/course_id/title/starts_at/location；字段为 snake_case）。时间字符串携带时区，脚本应使用有时区的日期比较。
+
+stdout 只输出一个 JSON 对象，必填布尔值 `trigger`，可选字符串 `key`、`title`、`body`。同一规则相同 `key` 不重复发送，省略 key 则仅在 false → true 时发送，两者均受冷却时间约束。检查失败不会算作触发；错误显示在规则下方。去重记录保存在当前资料库 `.reminder-runtime.json`，重启保留，编辑规则重置对应周期；单条规则最多记录 10000 个 key，达到上限后提示编辑规则开启新周期。记录损坏时保留文件并暂停 Python，时间提醒继续运行。规则与源码保存在 `library.json`，随资料库备份与迁移保留。
+
+示例（与编辑器初始示例一致）：
+
+```python
+import json
+import sys
+from datetime import datetime
+
+context = json.load(sys.stdin)
+now = datetime.fromisoformat(context["now"].replace("Z", "+00:00"))
+result = {"trigger": False}
+for plan in context["occurrences"]:
+    seconds = (datetime.fromisoformat(plan["starts_at"].replace("Z", "+00:00")) - now).total_seconds()
+    if 0 < seconds <= 600:
+        result = {"trigger": True, "key": plan["id"],
+                  "title": plan["title"], "body": "计划将在 10 分钟内开始"}
+        break
+print(json.dumps(result, ensure_ascii=False))
+```
 
 ## 实现与限制
 
 - 仅绑定 IPv4 `127.0.0.1`；校验 Host、Origin、访问令牌，拒绝跨站请求。不支持局域网直接监听。
-- 暴露计划、课程、资料信息与物理文件夹操作，不暴露 shell、任意文件内容访问或磁盘文件删除。
+- 暴露计划、提醒、课程、资料信息与物理文件夹操作；没有通用 shell 工具。Python 提醒会执行用户或 AI 编写的代码，可访问本机文件与网络，不是沙箱。外部 MCP 客户端应在修改或启用脚本前展示完整代码并取得用户授权。
 - 服务使用正在运行的应用仓库及原有原子保存、校验、重复投影和物理目录事务；文件移动与索引保存失败时回滚，不直接写 JSON 索引。
 - 支持 MCP `2025-11-25`、`2025-06-18`、`2025-03-26`，更新版本初始化时协商至支持的版本。实现参考 [MCP 2025-11-25 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。
 - HTTP 无会话、无 SSE：POST 返回 JSON 或 202；GET/DELETE 返回 405。请求使用 Content-Length（stdio 桥接自动设置），暂不支持 chunked request、压缩请求体、HTTP 批量 JSON-RPC。单请求最多 1 MiB、最多 32 个并发连接、15 秒连接超时。
@@ -151,7 +202,7 @@ ssh -o ExitOnForwardFailure=yes -N \
 
 ## 开发入口与恢复后的调用
 
-工具目录和输入 schema 定义在 [PlanMCPTools.swift](../Sources/TeachshelfCore/MCP/PlanMCPTools.swift) 与 [LibraryMCPTools.swift](../Sources/TeachshelfCore/MCP/LibraryMCPTools.swift)。传输由 [MCPProtocol.swift](../Sources/TeachshelfMCPKit/MCPProtocol.swift) 和 [MCPHTTPServer.swift](../Sources/TeachshelfMCPKit/MCPHTTPServer.swift) 处理；界面忙碌与编辑保护集中在 [AppToolExecutor.swift](../Sources/Teachshelf/AppToolExecutor.swift)。
+工具目录和输入 schema 定义在 [PlanMCPTools.swift](../Sources/TeachshelfCore/MCP/PlanMCPTools.swift) 、[LibraryMCPTools.swift](../Sources/TeachshelfCore/MCP/LibraryMCPTools.swift) 与 [ReminderMCPService.swift](../Sources/TeachshelfCore/MCP/ReminderMCPService.swift)。传输由 [MCPProtocol.swift](../Sources/TeachshelfMCPKit/MCPProtocol.swift) 和 [MCPHTTPServer.swift](../Sources/TeachshelfMCPKit/MCPHTTPServer.swift) 处理；界面忙碌与编辑保护集中在 [AppToolExecutor.swift](../Sources/Teachshelf/AppToolExecutor.swift)。
 
 资料库启动恢复完成后才能进入正常服务。应用恢复备份、切库、重启或发生版本冲突后，应重新查询资料库标识、目标对象与版本，再执行写入；应用会话中的撤销记录不能作为跨重启恢复机制。若应用因恢复日志异常无法打开，先按 [备份恢复说明](backup-restore.md) 保留现场并处理，不通过工具直接修改索引或删除日志。
 

@@ -2,8 +2,8 @@ import Foundation
 
 /// Catalog shared by HTTP and stdio; existing plan tool names remain compatible.
 public enum TeachshelfMCPTools {
-    public static var definitions: [[String: Any]] { PlanMCPTools.definitions + LibraryMCPTools.definitions }
-    public static var writeNames: Set<String> { PlanMCPTools.writeNames.union(LibraryMCPTools.writeNames) }
+    public static var definitions: [[String: Any]] { PlanMCPTools.definitions + LibraryMCPTools.definitions + ReminderMCPTools.definitions }
+    public static var writeNames: Set<String> { PlanMCPTools.writeNames.union(LibraryMCPTools.writeNames).union(ReminderMCPTools.writeNames) }
 }
 
 public enum LibraryMCPTools {

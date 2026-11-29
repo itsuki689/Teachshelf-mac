@@ -155,6 +155,7 @@ public struct LibraryState: Codable, Hashable, Sendable {
     public var appearanceTransition: AppearanceTransitionSettings = .default
     public var toolbarSettings: ToolbarSettings = .default
     public var scheduleCursor: ScheduleCursorSettings = .default
+    public var reminders = ReminderSettings()
     public var showCourseBorders: Bool = true
     public var showCourseSelectionEffect: Bool = true
     public var animateWeekNavigation: Bool = true
@@ -162,7 +163,7 @@ public struct LibraryState: Codable, Hashable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, courses, sidebarCourseOrder, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, showCourseBorders, showCourseSelectionEffect, animateWeekNavigation, allowQuickPlans
+        case schemaVersion, courses, sidebarCourseOrder, materials, materialFolders, teachingConnections, tasks, timetableTerms, customCategories, accentColor, appearance, appearanceTransition, toolbarSettings, scheduleCursor, reminders, showCourseBorders, showCourseSelectionEffect, animateWeekNavigation, allowQuickPlans
     }
 
     public init(from decoder: Decoder) throws {
@@ -184,6 +185,7 @@ public struct LibraryState: Codable, Hashable, Sendable {
             ? try values.decode(ToolbarSettings.self, forKey: .toolbarSettings) : .default
         scheduleCursor = values.contains(.scheduleCursor)
             ? try values.decode(ScheduleCursorSettings.self, forKey: .scheduleCursor) : .default
+        reminders = try values.decodeIfPresent(ReminderSettings.self, forKey: .reminders) ?? ReminderSettings()
         showCourseBorders = values.contains(.showCourseBorders) ? try values.decode(Bool.self, forKey: .showCourseBorders) : true
         showCourseSelectionEffect = values.contains(.showCourseSelectionEffect)
             ? try values.decode(Bool.self, forKey: .showCourseSelectionEffect) : true

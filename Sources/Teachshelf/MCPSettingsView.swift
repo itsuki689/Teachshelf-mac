@@ -28,7 +28,7 @@ private struct MCPConnectionSettings: View {
         VStack(alignment: .leading, spacing: 24) {
             SettingsGroup(title: "工具服务", detail: "供外部 MCP 客户端查询和编辑课屿中的内容。") {
                 SettingsCard {
-                    SettingsRow(title: "启用 MCP", detail: "提供计划、课程、资料信息及物理文件夹工具。", symbol: "point.3.connected.trianglepath.dotted") {
+                    SettingsRow(title: "启用 MCP", detail: "提供计划、提醒、课程、资料信息及物理文件夹工具。", symbol: "point.3.connected.trianglepath.dotted") {
                         Toggle("启用 MCP", isOn: Binding(get: { enabled }, set: { controller.configure(enabled: $0) }))
                             .labelsHidden().toggleStyle(.switch).tint(theme.controlAccent)
                             .disabled(controller.configuration == nil)
@@ -115,7 +115,7 @@ private struct MCPConnectionSettings: View {
                         }
                     }
                 }
-                SettingsNote(text: "计划修改支持撤销；课程资料操作不进入计划撤销记录。")
+                SettingsNote(text: "计划修改支持撤销；提醒与课程资料操作不进入计划撤销记录。Python 提醒会执行代码，请仅连接可信客户端。")
             }
             SettingsCard {
                 SettingsRow(title: "在课屿中直接聊天", detail: "模型 API 接入已集中在「AI 助手」设置中。", symbol: "sparkles") {

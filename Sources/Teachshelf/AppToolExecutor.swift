@@ -6,6 +6,7 @@ import TeachshelfCore
     private weak var store: AppStore?
     private var service: PlanMCPService?
     private var libraryService: LibraryMCPService?
+    private var reminderService: ReminderMCPService?
     init(store: AppStore) { self.store = store }
 
     func affectedPlanIDs(name: String, arguments: [String: Any]) -> Set<UUID> {
@@ -23,10 +24,14 @@ import TeachshelfCore
         let repository = store.repository
         if service?.repository !== repository { service = PlanMCPService(repository: repository) }
         if libraryService?.repository !== repository { libraryService = LibraryMCPService(repository: repository) }
-        let service = service!, libraryService = libraryService!
+        if reminderService?.repository !== repository { reminderService = ReminderMCPService(repository: repository) }
+        let service = service!, libraryService = libraryService!, reminderService = reminderService!
+        let isReminder = ReminderMCPTools.names.contains(name)
         let isLibrary = LibraryMCPTools.names.contains(name), writes = TeachshelfMCPTools.writeNames.contains(name)
         if writes {
-            if isLibrary {
+            if isReminder {
+                guard store.editingReminderCounts.isEmpty else { throw PlanMCPError("请先保存或关闭提醒编辑窗口，再修改提醒。") }
+            } else if isLibrary {
                 guard !store.showingCourseEditor, !store.showingImport, !store.showingTeachingWebsite,
                       store.editingMaterialCounts.isEmpty, store.editingFolderCounts.isEmpty, store.editingPlanCounts.isEmpty,
                       store.materialFolderSheetCount == 0,
@@ -41,6 +46,7 @@ import TeachshelfCore
         defer { store.isBusy = false }
         do {
             let result = try await Task.detached(priority: .userInitiated) {
+                if isReminder { return try reminderService.call(name: name, arguments: arguments) }
                 if isLibrary { return try libraryService.call(name: name, arguments: arguments) }
                 var result = try service.call(name: name, arguments: arguments)
                 if name == "teachshelf_context" { result.merge(try libraryService.context()) { _, value in value } }
@@ -48,8 +54,8 @@ import TeachshelfCore
             }.value
             store.reload()
             if writes, result["changed"] as? Bool == true {
-                if !isLibrary { store.recordPlanChange(before: before, label: "\(source) 修改计划") }
-                store.status = isLibrary ? "\(source) 课程资料修改已保存" : "\(source) 修改已保存，可撤销"
+                if !isLibrary && !isReminder { store.recordPlanChange(before: before, label: "\(source) 修改计划") }
+                store.status = isReminder ? "\(source) 提醒修改已保存" : (isLibrary ? "\(source) 课程资料修改已保存" : "\(source) 修改已保存，可撤销")
             }
             return result
         } catch { store.reload(); throw error }

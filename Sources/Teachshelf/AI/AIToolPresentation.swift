@@ -16,7 +16,9 @@ enum AIToolPresentation {
         "create_course": "新建课程", "update_course": "修改课程", "delete_course": "删除课程", "list_materials": "查询资料",
         "get_material": "读取资料", "update_material": "修改资料", "move_materials": "移动资料", "remove_materials": "移除资料记录",
         "list_material_folders": "查询文件夹", "get_material_folder": "读取文件夹", "create_material_folder": "新建文件夹",
-        "update_material_folder": "修改文件夹", "dissolve_material_folder": "解散文件夹"
+        "update_material_folder": "修改文件夹", "dissolve_material_folder": "解散文件夹",
+        "list_reminders": "查询提醒", "get_reminder": "读取提醒", "create_reminder": "新建提醒",
+        "update_reminder": "修改提醒", "delete_reminder": "删除提醒", "configure_reminders": "设置提醒开关"
     ]
     static func title(_ name: String) -> String { titles[name.replacingOccurrences(of: "teachshelf_", with: "")] ?? "未知操作" }
     static let labels: [String: String] = [
@@ -25,13 +27,16 @@ enum AIToolPresentation {
         "is_all_day": "全天", "deadline_is_all_day": "全天截止", "show_in_month": "月视图显示", "completion_required": "需要完成",
         "origin": "日程类型", "color_hex": "颜色", "repeat_rule": "重复规则", "frequency": "频率", "interval": "间隔", "until": "重复结束日期",
         "semester": "学期", "teacher": "教师", "archived": "归档", "category": "分类", "tags": "标签", "notes": "备注", "favorite": "收藏",
-        "filename": "实际文件名", "folder_id": "目标文件夹", "parent_id": "上级文件夹", "scope": "作用范围", "original_date": "原始发生日期", "action": "状态"
+        "filename": "实际文件名", "folder_id": "目标文件夹", "parent_id": "上级文件夹", "scope": "作用范围", "original_date": "原始发生日期", "action": "状态",
+        "enabled": "启用", "minutes_before": "提前分钟（负数为开始后）", "plan_id": "计划", "fire_at": "提醒时间",
+        "repeat_minutes": "循环分钟（0 为仅一次）", "body": "通知正文", "sound": "提示音", "python_source": "Python 源码",
+        "python_executable": "Python 解释器", "check_interval_seconds": "检查间隔（秒）", "cooldown_seconds": "冷却时间（秒）"
     ]
     static func preview(name: String, arguments: [String: Any], state: LibraryState) -> String {
         func resolve(_ raw: String) -> String {
             guard let id = UUID(uuidString: raw) else { return raw }
             return state.courses.first { $0.id == id }?.name ?? state.materials.first { $0.id == id }?.title ??
-                state.materialFolders.first { $0.id == id }?.name ?? state.tasks.first { $0.id == id }?.title ?? "未找到的记录（\(raw)）"
+                state.materialFolders.first { $0.id == id }?.name ?? state.tasks.first { $0.id == id }?.title ?? state.reminders.rules.first { $0.id == id }?.name ?? "未找到的记录（\(raw)）"
         }
         func display(_ value: Any, key: String) -> String {
             if value is NSNull { return ["course_id": "未分类", "folder_id": "课程根目录", "parent_id": "课程根目录"][key] ?? "清空" }
@@ -40,7 +45,7 @@ enum AIToolPresentation {
             if let string = value as? String {
                 let meanings = ["all": "整个计划", "thisOccurrence": "仅本次", "thisAndFuture": "本次及以后", "complete": "完成", "reopen": "未完成", "cancel": "取消", "restore": "恢复", "archive": "归档", "unarchive": "取消归档", "daily": "每天", "weekly": "每周", "monthly": "每月", "activity": "活动", "fixed": "固定安排"]
                 if ["scope", "action", "frequency", "origin"].contains(key) { return meanings[string] ?? string }
-                return ["course_id", "folder_id", "parent_id"].contains(key) ? resolve(string) : string
+                return ["course_id", "folder_id", "parent_id", "plan_id"].contains(key) ? resolve(string) : string
             }
             if let number = value as? NSNumber { return CFGetTypeID(number) == CFBooleanGetTypeID() ? (number.boolValue ? "是" : "否") : number.stringValue }
             return String(describing: value)
@@ -60,6 +65,9 @@ enum AIToolPresentation {
             }
             lines.append("课程分组将被删除，资料移到未分类；实际文件及计划保留。此操作不能通过计划撤销恢复。") }
         if name == "teachshelf_remove_materials" { lines.append("移除记录并解除计划关联，实际文件保留。此操作不能通过计划撤销恢复。") }
+        if fields["python_source"] != nil || fields["python_executable"] != nil || fields["kind"] as? String == "python" {
+            lines.append("Python 提醒会以当前用户权限运行，可访问文件与网络；启用后按设定间隔检查，每次最多 10 秒。")
+        }
         if name == "teachshelf_dissolve_material_folder" || name == "teachshelf_update_material_folder" {
             if let raw = arguments["id"] as? String, let id = UUID(uuidString: raw) {
                 var ids: Set<UUID> = [id]

@@ -60,8 +60,15 @@ import AppKit
 @MainActor final class TeachshelfAppDelegate: NSObject, NSApplicationDelegate {
     weak var store: AppStore?
     private var waitingToQuit = false
-    func applicationDidBecomeActive(_ notification: Notification) { store?.requestFileSystemSync() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        store?.requestFileSystemSync()
+        store?.reminderController?.requestRefresh()
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if store?.editingReminderCounts.isEmpty == false {
+            let alert = NSAlert(); alert.messageText = "提醒规则正在编辑"; alert.informativeText = "请先保存或关闭提醒编辑窗口，再退出课屿。"; alert.runModal()
+            return .terminateCancel
+        }
         if store?.isBusy == true {
             let alert = NSAlert(); alert.messageText = "正在处理文件"; alert.informativeText = "请等待当前操作完成后退出。"; alert.runModal()
             return .terminateCancel
@@ -71,6 +78,7 @@ import AppKit
         store.assistant.stop()
         waitingToQuit = true
         Task { [weak self] in
+            await store.reminderController?.stop()
             await store.flushAppearance()
             await store.flushTeachingLogin()
             await store.flushAppearance()
